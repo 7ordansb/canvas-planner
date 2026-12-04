@@ -46,13 +46,15 @@ function measure(el) {
 
 /** Measure a task card if its content changed since last time. */
 export function fitTitle(el) {
-  const eligible = el.dataset.kind === "task" && el.dataset.noteStyle !== "circle" && !el.classList.contains("editing");
+  // An open subtask list stays readable when zoomed out, so that card keeps its normal layout.
+  const eligible = el.dataset.kind === "task" && el.dataset.noteStyle !== "circle" &&
+    !el.classList.contains("editing") && !el.classList.contains("subtasks-open");
   if (!eligible) {
     el.classList.remove("can-boost");
     delete el.dataset.fitSig;
     return;
   }
-  const sig = `${el.style.getPropertyValue("--s")}|${el.style.getPropertyValue("--note-width")}|${el.style.getPropertyValue("--note-height")}|${el.dataset.noteStyle}|${el.className.replace(/\b(selected|title-boost|can-boost|distant|search-\w+|drop-target|link-target)\b/g, "")}|${el.textContent}`;
+  const sig = `${el.style.getPropertyValue("--s")}|${el.style.getPropertyValue("--note-width")}|${el.style.getPropertyValue("--note-height")}|${el.style.getPropertyValue("--fs")}|${el.dataset.noteStyle}|${el.className.replace(/\b(selected|title-boost|can-boost|distant|search-\w+|drop-target|link-target)\b/g, "")}|${el.textContent}`;
   if (el.dataset.fitSig === sig) return;
   el.dataset.fitSig = sig;
   const { naturalHeight, max } = measure(el);

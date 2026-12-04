@@ -1,4 +1,5 @@
-// Subtasks (the task checklist) in the side panel.
+// Subtasks in the editor. Each subtask is a real task (task.parentId = this task), so the same
+// subtasks can also be shown as their own linked cards on the canvas.
 //
 // Each row: a drag grip, a round tick, the text (wraps onto as many lines as it needs) and a delete
 // button that appears on hover. Rows are reordered by dragging the grip, or with Alt+↑/↓.
@@ -7,13 +8,20 @@ import { isTask } from "./model.js";
 
 /** Tick or untick one subtask. Shared with the canvas, where subtasks can be ticked off too. */
 export function setSubtaskDone(store, taskId, itemId, done) {
-  const task = store.get(taskId);
-  if (!isTask(task) || !task.checklist?.some(({ id }) => id === itemId)) return false;
-  store.update(taskId, { checklist: task.checklist.map((item) => item.id === itemId ? { ...item, done } : item) });
+  if (store.get(itemId)?.parentId !== taskId) return false;
+  store.setDone(itemId, done);
   return true;
 }
 
-export function initChecklist({ store, render, newId, getSelectedId }) {
+/** A task's subtasks as simple rows: {id, title, done, count} (count = its own subtasks). */
+export function subtaskItems(store, taskId) {
+  return store.childrenOf(taskId).map((k) => {
+    const kids = store.childrenOf(k.id);
+    return { id: k.id, title: k.title, done: !!k.completedAt, count: kids.length ? `${kids.filter((c) => c.completedAt).length}/${kids.length}` : "" };
+  });
+}
+
+export function initChecklist({ store, render, newId, getSelectedId, openTask }) {
   const form = document.querySelector("#f-checklist-form");
   const input = document.querySelector("#f-checklist-item");
   const list = document.querySelector("#f-checklist");
@@ -37,40 +45,27 @@ export function initChecklist({ store, render, newId, getSelectedId }) {
   };
   new ResizeObserver(() => { for (const text of list.querySelectorAll(".subtask-text")) fit(text); }).observe(list);
 
-  function save(next) {
-    const task = current();
-    if (!task) return;
-    store.update(task.id, { checklist: next });
-    render();
-  }
+  const itemsOf = (task) => (task ? subtaskItems(store, task.id) : []);
 
   function addItems(titles, afterId = null) {
     const task = current();
     if (!task) return [];
-    const items = titles.map((title) => ({ id: newId(), title, done: false }));
-    const next = [...(task.checklist || [])];
-    const at = afterId ? next.findIndex(({ id }) => id === afterId) + 1 : next.length;
-    next.splice(at || next.length, 0, ...items);
-    save(next);
-    return items;
+    const created = store.addSubtasks(task.id, titles, { afterId, makeId: newId });
+    render();
+    return created;
   }
 
   function move(id, offset) {
-    const task = current();
-    const next = [...(task?.checklist || [])];
-    const from = next.findIndex((item) => item.id === id);
-    const to = from + offset;
-    if (from < 0 || to < 0 || to >= next.length) return;
-    next.splice(to, 0, ...next.splice(from, 1));
-    save(next);
+    store.moveSubtask(id, offset);
+    render();
   }
 
   function remove(id, focusAfter) {
-    const task = current();
-    const items = task?.checklist || [];
+    const items = itemsOf(current());
     const index = items.findIndex((item) => item.id === id);
     if (index < 0) return;
-    save(items.filter((item) => item.id !== id));
+    store.removeMany({ taskIds: [id] });
+    render();
     if (focusAfter) {
       const neighbour = items[index - 1] || items[index + 1];
       if (neighbour) focusText(neighbour.id); else input.focus();
@@ -95,7 +90,7 @@ export function initChecklist({ store, render, newId, getSelectedId }) {
     input.value = "";
   });
   input.addEventListener("keydown", (event) => {
-    const items = current()?.checklist || [];
+    const items = itemsOf(current());
     if (event.key === "ArrowUp" && items.length && !input.value) {
       event.preventDefault();
       focusText(items.at(-1).id);
@@ -192,6 +187,14 @@ export function initChecklist({ store, render, newId, getSelectedId }) {
     text.spellcheck = true;
     text.setAttribute("aria-label", `Subtask ${index + 1}`);
 
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "subtask-open";
+    open.textContent = item.count ? `${item.count} ›` : "›";
+    open.title = item.count ? `Open this subtask (it has ${item.count} subtasks of its own)` : "Open this subtask (add notes, a due date or its own subtasks)";
+    open.setAttribute("aria-label", `Open subtask ${index + 1}`);
+    open.addEventListener("click", () => openTask?.(item.id));
+
     const del = document.createElement("button");
     del.type = "button";
     del.className = "subtask-delete";
@@ -201,10 +204,10 @@ export function initChecklist({ store, render, newId, getSelectedId }) {
 
     function updateItem(patch) {
       const now = current();
-      if (!now?.checklist?.some(({ id }) => id === item.id)) return;
-      const next = now.checklist.map((entry) => entry.id === item.id ? { ...entry, ...patch } : entry);
-      list.dataset.signature = JSON.stringify([now.id, next]); // keep the row (and the caret) while typing
-      store.update(now.id, { checklist: next });
+      if (store.get(item.id)?.parentId !== now?.id) return;
+      if ("done" in patch) store.setDone(item.id, patch.done);
+      if ("title" in patch) store.update(item.id, { title: patch.title });
+      list.dataset.signature = JSON.stringify([now.id, itemsOf(now)]); // keep the row (and the caret) while typing
       render();
     }
     check.addEventListener("change", () => {
@@ -218,7 +221,7 @@ export function initChecklist({ store, render, newId, getSelectedId }) {
       updateItem({ title: text.value });
     });
     text.addEventListener("keydown", (event) => {
-      const items = current()?.checklist || [];
+      const items = itemsOf(current());
       const i = items.findIndex(({ id }) => id === item.id);
       if (event.key === "Enter" && !event.isComposing) {
         event.preventDefault();
@@ -259,14 +262,14 @@ export function initChecklist({ store, render, newId, getSelectedId }) {
     });
     del.addEventListener("click", () => remove(item.id, true));
 
-    row.append(grip, check, text, del);
+    row.append(grip, check, text, open, del);
     return row;
   }
 
   return function updateChecklist(task, fresh) {
     if (fresh) input.value = "";
     if (sorting) return;
-    const items = isTask(task) ? task.checklist || [] : [];
+    const items = isTask(task) ? itemsOf(task) : [];
     const signature = JSON.stringify([task.id, items]);
     if (signature === list.dataset.signature) return;
     list.dataset.signature = signature;

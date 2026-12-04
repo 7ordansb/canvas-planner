@@ -23,10 +23,12 @@ import { COLORS, COLOR_BY_KEY, AUTO, NOTE_STYLES, isTask, noteStyle, webLink } f
 import { showMenu, closeMenu, isMenuOpen } from "./menus.js";
 import * as links from "./links.js";
 import { renderDashboard } from "./dashboard.js";
-import { initChecklist, setSubtaskDone } from "./checklist.js";
+import { initChecklist, setSubtaskDone, subtaskItems } from "./checklist.js";
 import { fitTitle, refitAll, BOOST_BELOW_ZOOM } from "./title-fit.js";
 import { attachments, imageUrl, storeFile, pickFile, formatSize } from "./attachments.js";
 import { TIMER_MODES, MAX_TIMER_LIMIT, normalizeTimer, timerReading, timerText, changeTimer } from "./timer.js";
+import { REPEAT_OPTIONS, normalizeRepeat, repeatLabel, todayIso } from "./repeat.js";
+import { normalizeCounter, counterStats } from "./triggers.js";
 
 const $ = (s) => document.querySelector(s);
 const canvas = $("#canvas");
@@ -62,15 +64,21 @@ const editorHeading = $("#editor-heading");
 const editorScroll = panel.querySelector(".editor-scroll");
 const panelScrim = $("#panel-scrim");
 const clearDueButton = $("#btn-clear-due");
+const repeatInput = $("#f-repeat");
+const repeatN = $("#f-repeat-n");
+const repeatNField = $("#f-repeat-n-field");
+const repeatInfo = $("#f-repeat-info");
+const parentLink = $("#f-parent");
+const viewSwitch = $("#f-subtask-view");
 
-for (const [select, options] of [[styleInput, NOTE_STYLES], [timerMode, TIMER_MODES]]) {
+for (const [select, options] of [[styleInput, NOTE_STYLES], [timerMode, TIMER_MODES], [repeatInput, REPEAT_OPTIONS]]) {
   for (const [value, label] of Object.entries(options)) select.add(new Option(label, value));
 }
 timerLimit.max = String(MAX_TIMER_LIMIT);
 
 const tauri = window.__TAURI__;
 const invoke = tauri?.core?.invoke;
-const updateChecklist = initChecklist({ store, render, newId, getSelectedId: () => selectedId });
+const updateChecklist = initChecklist({ store, render, newId, getSelectedId: () => selectedId, openTask: (id) => openEditor(id) });
 
 // ---------- State ----------
 const cam = { x: innerWidth / 2, y: innerHeight / 2, z: 1 }; // screen = world * z + (x, y)
@@ -85,6 +93,7 @@ let hiddenColors = new Set();
 const els = new Map(); // element id -> card element (only those visible on this canvas)
 const liveTimers = new Map();
 const decorators = []; // feature hooks: (task, el) => void, run on every render
+const panelHooks = []; // feature hooks: (task, fresh) => void, run when the editor refreshes
 let rel = links.computeRelations();
 
 const now = Date.now;
@@ -96,6 +105,7 @@ const colorable = (t) => t.kind === "task" || t.kind === "canvas";
 function isVisible(t) {
   if (t.kind === "canvas" && t.workspace && !t.canvasId) return false;
   if ((t.canvasId ?? null) !== currentCanvas) return false;
+  if (t.parentId && store.foldedInto(t)) return false; // folded into its parent's card
   if (t.id === selectedId || t.id === editingId) return true;
   if (hideDone && isTask(t) && t.completedAt) return false;
   if (colorable(t) && hiddenColors.has(colorKey(t))) return false;
@@ -107,7 +117,7 @@ const cameraKey = () => (currentCanvas ? `camera:${currentCanvas}` : "camera");
 let camSaveTimer = null;
 let previousZoom;
 function setCardDetail(el) {
-  el.classList.toggle("distant", ["task", "timer"].includes(el.dataset.kind) && el.offsetWidth * cam.z < 100);
+  el.classList.toggle("distant", ["task", "timer", "counter"].includes(el.dataset.kind) && el.offsetWidth * cam.z < 100);
 }
 
 function applyCamera() {
@@ -367,12 +377,18 @@ function moveToCanvas(taskId, canvasId, { x, y } = {}) {
   }
   const linkIds = store.board.links.filter((l) => l.type !== "attachment" && (l.from === taskId || l.to === taskId)).map((l) => l.id);
   const snap = linkIds.length ? store.removeMany({ linkIds }) : null;
+  const formerParent = t.parentId;
+  if (formerParent) store.setParent(taskId, null);
+  const kids = store.subtreeOf(taskId).map((k) => ({ id: k.id, x: k.x, y: k.y, canvasId: k.canvasId }));
   store.update(taskId, { canvasId: canvasId ?? null, x, y });
+  for (const k of kids) store.update(k.id, { canvasId: canvasId ?? null, x: k.x - before.x + x, y: k.y - before.y + y }, { quiet: true });
   if (selectedId === taskId) selectedId = null;
   render();
   const dest = canvasId ? `“${store.get(canvasId)?.title || "Untitled canvas"}”` : "the canvas above";
   setUndo(`Moved “${t.title || "Untitled"}” into ${dest}`, () => {
     store.update(taskId, before);
+    for (const k of kids) store.update(k.id, { canvasId: k.canvasId, x: k.x, y: k.y }, { quiet: true });
+    if (formerParent) store.setParent(taskId, formerParent);
     if (snap) store.restoreMany(snap);
   });
 }
@@ -434,6 +450,21 @@ function createCardEl(task) {
           <button type="button" data-timer-action="reset">Reset</button>
         </div>`;
       break;
+    case "counter":
+      el.innerHTML = `<div class="title"></div>
+        <div class="counter-body">
+          <svg class="counter-ring" viewBox="0 0 64 64" aria-hidden="true">
+            <circle class="ring-track" cx="32" cy="32" r="28"/>
+            <circle class="ring-fill" cx="32" cy="32" r="28" pathLength="100"/>
+          </svg>
+          <div class="counter-center"><div class="counter-value"></div><div class="counter-unit"></div></div>
+        </div>
+        <div class="counter-stats"></div>
+        <div class="counter-controls">
+          <button type="button" data-counter-action="minus" title="Take one off" aria-label="Take one off">−</button>
+          <button type="button" data-counter-action="plus" title="Add one">+1</button>
+        </div>`;
+      break;
     default:
       el.innerHTML = `<button class="check" title="Mark complete"></button>
         <div class="note-content"><div class="title"></div><div class="notes"></div></div>
@@ -443,6 +474,7 @@ function createCardEl(task) {
             <span class="subtask-bar" aria-hidden="true"><span></span></span>
             <span class="checklist-count"></span>
           </button>
+          <button type="button" class="subtask-view" aria-label="Show subtasks as notes on the canvas"></button>
           <ul class="card-subtask-list"></ul>
         </div>
         <div class="meta"></div><div class="badges"></div>
@@ -468,17 +500,119 @@ function toggleCardSubtasks(id) {
   }
 }
 
+// ---------- Subtasks as notes ----------
+// The same subtasks show either folded into the parent's card (subtaskView "list") or as their own
+// cards beside it (subtaskView "nodes"), linked to the parent. Switching glides the cards in and out.
+
+const GLIDE_MS = 380;
+function glide() {
+  world.classList.add("gliding");
+  clearTimeout(glide.timer);
+  glide.timer = setTimeout(() => { world.classList.remove("gliding"); links.renderLinks(); }, GLIDE_MS + 40);
+}
+
+/** Line a parent's subtasks up in a column to its right. Ones the user moved stay put (unless `all`). */
+function layoutSubtasks(parentId, { all = false } = {}) {
+  const p = store.get(parentId);
+  if (!p || p.subtaskView !== "nodes") return;
+  render();
+  const kids = store.childrenOf(parentId);
+  const moving = kids.filter((k) => all || !k.subPlaced);
+  if (!moving.length) return;
+  const sizes = new Map(kids.map((k) => { const el = els.get(k.id); return [k.id, { w: el?.offsetWidth || 190, h: el?.offsetHeight || 72 }]; }));
+  const gap = 18;
+  const total = kids.reduce((sum, k) => sum + sizes.get(k.id).h, 0) + gap * (kids.length - 1);
+  const left = p.x + (els.get(parentId)?.offsetWidth || 190) / 2 + 90;
+  let y = p.y - total / 2;
+  glide();
+  for (const k of kids) {
+    const { w, h } = sizes.get(k.id);
+    if (all || !k.subPlaced) store.update(k.id, { x: Math.round(left + w / 2), y: Math.round(y + h / 2) }, { quiet: true });
+    y += h + gap;
+  }
+  render();
+}
+
+function setSubtaskView(parentId, view) {
+  const p = store.get(parentId);
+  if (!p || (p.subtaskView || "list") === view) return;
+  if (view === "nodes") {
+    // New cards start on top of the parent, then glide out into place.
+    for (const k of store.childrenOf(parentId)) if (!k.subPlaced) store.update(k.id, { x: p.x, y: p.y }, { quiet: true });
+    store.update(parentId, { subtaskView: "nodes" }, { quiet: true });
+    openSubtasks.delete(parentId);
+    render();
+    requestAnimationFrame(() => layoutSubtasks(parentId));
+  } else {
+    // Glide the subtask cards (and their own subtasks) into the parent, then fold them away.
+    const cards = store.subtreeOf(parentId).map((k) => els.get(k.id)).filter(Boolean);
+    glide();
+    for (const el of cards) {
+      el.style.left = `${p.x}px`;
+      el.style.top = `${p.y}px`;
+      el.classList.add("folding");
+    }
+    links.renderLinksSoon();
+    setTimeout(() => {
+      store.update(parentId, { subtaskView: "list" }, { quiet: true });
+      for (const el of cards) el.classList.remove("folding");
+      render();
+    }, cards.length ? GLIDE_MS : 0);
+  }
+}
+
+/** Make `id` a subtask of `parentId` (dragged onto it), with Undo. */
+function makeSubtask(id, parentId) {
+  const t = store.get(id), p = store.get(parentId);
+  if (!t || !p || t.kind !== "task" || p.kind !== "task" || t.parentId === parentId) return false;
+  const before = { parentId: t.parentId, subOrder: t.subOrder, x: t.x, y: t.y, canvasId: t.canvasId, subPlaced: t.subPlaced, taskMode: t.taskMode };
+  if (!store.setParent(id, parentId, t.taskMode === false ? { taskMode: true } : {})) {
+    toast("A task can't go inside one of its own subtasks.");
+    return false;
+  }
+  if (p.subtaskView === "nodes") layoutSubtasks(parentId);
+  else { openSubtasks.add(parentId); if (selectedId === id) selectedId = parentId; }
+  render();
+  setUndo(`“${t.title || "Untitled"}” is now a subtask of “${p.title || "Untitled"}”`, () => {
+    store.setParent(id, before.parentId ?? null, { x: before.x, y: before.y, taskMode: before.taskMode });
+    if (before.parentId) store.update(id, { subOrder: before.subOrder, subPlaced: before.subPlaced }, { quiet: true });
+  });
+  return true;
+}
+
+/** Take a subtask out of its parent: it becomes a free card (at `pos`, or where it is). */
+function detachSubtask(id, pos) {
+  const t = store.get(id);
+  const p = store.get(t?.parentId);
+  if (!t || !p) return;
+  const before = { x: t.x, y: t.y, subOrder: t.subOrder, subPlaced: t.subPlaced };
+  const folded = !!store.foldedInto(t);
+  const at = pos || (folded ? spotBeside(store.foldedInto(t).id, "right") : { x: t.x, y: t.y });
+  store.setParent(id, null, at);
+  select(id);
+  setUndo(`Took “${t.title || "Untitled"}” out of “${p.title || "Untitled"}”`, () => {
+    store.setParent(id, p.id, { x: before.x, y: before.y });
+    store.update(id, { subOrder: before.subOrder, subPlaced: before.subPlaced }, { quiet: true });
+  });
+}
+
 function renderCardSubtasks(el, task, show) {
   const box = el.querySelector(".card-subtasks");
   box.hidden = !show;
-  if (!show) return;
-  const items = task.checklist;
+  if (!show) { el.classList.remove("subtasks-open", "subtasks-as-nodes"); return; }
+  const items = subtaskItems(store, task.id);
   const done = items.filter((item) => item.done).length;
-  const open = openSubtasks.has(task.id);
+  const asNodes = task.subtaskView === "nodes";
+  const open = openSubtasks.has(task.id) && !asNodes;
+  el.classList.toggle("subtasks-as-nodes", asNodes);
+  const viewButton = box.querySelector(".subtask-view");
+  viewButton.title = asNodes ? "Fold the subtasks back into this card" : "Show the subtasks as their own notes on the canvas";
+  viewButton.setAttribute("aria-label", viewButton.title);
+  viewButton.setAttribute("aria-pressed", String(asNodes));
   const toggle = box.querySelector(".subtask-toggle");
   el.classList.toggle("subtasks-open", open);
   toggle.setAttribute("aria-expanded", String(open));
-  toggle.title = open ? "Hide subtasks" : "Show subtasks";
+  toggle.title = asNodes ? "Subtasks are on the canvas" : open ? "Hide subtasks" : "Show subtasks";
   toggle.setAttribute("aria-label", `${done} of ${items.length} subtasks done. ${open ? "Hide" : "Show"} subtasks`);
   toggle.style.setProperty("--fraction", `${done * 100 / items.length}%`);
   toggle.classList.toggle("all-done", done === items.length);
@@ -490,6 +624,8 @@ function renderCardSubtasks(el, task, show) {
   list.replaceChildren(...(open ? items : []).map((item) => {
     const li = document.createElement("li");
     li.classList.toggle("done", item.done);
+    li.dataset.subtaskRow = item.id;
+    li.title = "Drag out onto the canvas to make it a note of its own, or onto another task";
     const tick = document.createElement("button");
     tick.type = "button";
     tick.className = "card-subtask-check";
@@ -501,6 +637,7 @@ function renderCardSubtasks(el, task, show) {
     label.textContent = item.title || "Untitled subtask";
     tick.setAttribute("aria-label", label.textContent);
     li.append(tick, label);
+    if (item.count) li.append(Object.assign(document.createElement("small"), { className: "card-subtask-count", textContent: item.count }));
     return li;
   }));
 }
@@ -516,6 +653,37 @@ function paint(el, task, autoHue) {
   const c = COLOR_BY_KEY[task.color];
   el.style.setProperty("--hue", String(c ? c.hue : autoHue));
   el.style.setProperty("--sat", `${c ? c.sat : 92}%`);
+}
+
+const COUNTER_UNITS = { today: "today", week: "this week", total: "in total" };
+function renderCounter(task, el, time) {
+  const counter = task.counter;
+  const stats = counterStats(counter, store.tallyFor(task.id), time);
+  const shown = counter.show;
+  setText(el.querySelector(".counter-value"), stats[shown].toLocaleString());
+  setText(el.querySelector(".counter-unit"), shown === "streak" ? (stats.streak === 1 ? "day in a row" : "days in a row") : COUNTER_UNITS[shown]);
+  const chips = [
+    ["today", "Today", stats.today], ["week", "Week", stats.week],
+    ["streak", "Streak", `${stats.streak}d`], ["total", "Total", stats.total],
+  ].filter(([key]) => key !== shown);
+  const goalText = stats.goal ? `${stats.goalValue.toLocaleString()} / ${stats.goal.toLocaleString()} ${({ day: "today", week: "this week", total: "total" })[counter.goalPeriod]}` : "";
+  const sig = JSON.stringify([chips, goalText]);
+  const box = el.querySelector(".counter-stats");
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig;
+    box.textContent = "";
+    if (goalText) box.append(Object.assign(document.createElement("span"), { className: "counter-goal", textContent: goalText }));
+    for (const [key, label, value] of chips) {
+      const chip = document.createElement("span");
+      chip.className = `counter-chip chip-${key}`;
+      chip.append(`${label} `, Object.assign(document.createElement("b"), { textContent: typeof value === "number" ? value.toLocaleString() : value }));
+      box.append(chip);
+    }
+  }
+  el.classList.toggle("has-goal", !!stats.goal);
+  el.classList.toggle("goal-met", stats.progress === 1);
+  el.style.setProperty("--progress", String(Math.round((stats.progress ?? 0) * 100)));
+  el.querySelector('[data-counter-action="minus"]').disabled = stats.total <= 0 && stats.today <= 0;
 }
 
 function renderTimer(task, el, time) {
@@ -552,7 +720,7 @@ function canvasStats(id, t) {
 
 function renderMiniature(el, id) {
   const cards = store.board.tasks.filter((card) =>
-    (card.canvasId ?? null) === id && !(card.kind === "canvas" && card.workspace && !card.canvasId));
+    (card.canvasId ?? null) === id && !(card.kind === "canvas" && card.workspace && !card.canvasId) && !(card.parentId && store.foldedInto(card)));
   const workspace = getWorkspace(id);
   const settingsForPreview = workspace && workspace.id !== getWorkspace()?.id
     ? { ...GROWTH, ...settings.get(`canvas:${workspace.id}:growth`, {}) } : growthSettings;
@@ -561,14 +729,20 @@ function renderMiniature(el, id) {
     const label = card.kind === "label";
     const style = card.kind === "task" ? noteStyle(card.noteStyle) : null;
     const w = label ? Math.min(600, (card.title?.length || 1) * 15)
-      : (card.w || (style === "document" ? 370 : style === "circle" ? 200 : card.kind === "timer" ? 200 : 190)) * g.scale;
+      : (card.w || (style === "document" ? 370 : style === "circle" ? 200 : card.kind === "timer" || card.kind === "counter" ? 200 : 190)) * g.scale;
     const h = label ? (card.fontSize || 26) * 1.25 : style === "circle" ? w
-      : (card.h || (style === "document" ? 280 : card.kind === "timer" ? 120 : 72)) * g.scale;
+      : (card.h || (style === "document" ? 280 : card.kind === "timer" ? 120 : card.kind === "counter" ? 190 : 72)) * g.scale;
     const colour = COLOR_BY_KEY[card.color];
-    return { card, style, left: card.x - w / 2, top: card.y - h / 2, w, h,
-      color: `hsl(${colour?.hue ?? g.hue} ${colour?.sat ?? 92}% 79%)` };
+    const hue = colour?.hue ?? g.hue, sat = Math.min(85, colour?.sat ?? 80);
+    const base = { card: 190, sticky: 190, circle: 200 }[style];
+    const fs = base && card.w ? Math.min(4, Math.max(.8, (card.w / base) ** .85)) : 1;
+    return { card, style, left: card.x - w / 2, top: card.y - h / 2, w, h, scale: g.scale, fs,
+      accent: ["canvas", "timer", "counter"].includes(card.kind) ? "var(--accent)" : `hsl(${hue} ${sat}% ${style === "sticky" ? 80 : 62}%)` };
   });
-  const signature = JSON.stringify(boxes.map(({ card, ...box }) => [card.title, card.kind, card.completedAt, box]));
+  const ids = new Set(cards.map((card) => card.id));
+  const lines = store.board.links.filter((l) => l.type !== "attachment" && ids.has(l.from) && ids.has(l.to));
+  const signature = JSON.stringify([boxes.map(({ card, ...box }) => [card.title, card.kind, card.completedAt, card.noteStyle, box]),
+    lines.map((l) => [l.from, l.to])]);
   if (el.dataset.signature === signature) return;
   el.dataset.signature = signature;
   el.setAttribute("aria-hidden", "true");
@@ -580,29 +754,71 @@ function renderMiniature(el, id) {
     el.append(empty);
     return;
   }
-  const left = Math.min(...boxes.map((b) => b.left));
-  const top = Math.min(...boxes.map((b) => b.top));
-  const width = Math.max(...boxes.map((b) => b.left + b.w)) - left;
-  const height = Math.max(...boxes.map((b) => b.top + b.h)) - top;
-  const dashboardPreview = el.classList.contains("dashboard-miniature");
-  const stageWidth = 180;
-  const stageHeight = dashboardPreview ? 126 : 95;
-  const scale = Math.min((stageWidth - 18) / width, (stageHeight - 18) / height, .5);
-  const stage = document.createElement("div");
-  stage.className = "mini-stage";
-  el.append(stage);
-  for (const box of boxes) {
-    const item = document.createElement("span");
-    item.className = `mini-card mini-${box.card.kind}`;
-    if (box.style) item.dataset.noteStyle = box.style;
-    item.textContent = box.card.title || "";
-    item.style.left = `${(0.5 + ((box.left - left) - width / 2) * scale / stageWidth) * 100}%`;
-    item.style.top = `${(0.5 + ((box.top - top) - height / 2) * scale / stageHeight) * 100}%`;
-    item.style.width = `${Math.max(3, box.w * scale) / stageWidth * 100}%`;
-    item.style.height = `${Math.max(3, box.h * scale) / stageHeight * 100}%`;
-    item.style.setProperty("--mini-color", box.color);
-    stage.append(item);
+  // A zoomed-out picture of the whole canvas, fitted to the preview whatever its size.
+  const pad = 40;
+  let left = Math.min(...boxes.map((b) => b.left)) - pad;
+  let top = Math.min(...boxes.map((b) => b.top)) - pad;
+  let width = Math.max(...boxes.map((b) => b.left + b.w)) + pad - left;
+  let height = Math.max(...boxes.map((b) => b.top + b.h)) + pad - top;
+  const minWidth = 900, minHeight = 450; // a lone card shouldn't fill the whole preview
+  if (width < minWidth) { left -= (minWidth - width) / 2; width = minWidth; }
+  if (height < minHeight) { top -= (minHeight - height) / 2; height = minHeight; }
+  const NS = "http://www.w3.org/2000/svg";
+  const make = (tag, attrs) => {
+    const node = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    return node;
+  };
+  const svg = make("svg", { class: "mini-svg", viewBox: `${left} ${top} ${width} ${height}`, preserveAspectRatio: "xMidYMid meet" });
+  const byId = new Map(boxes.map((b) => [b.card.id, b]));
+  for (const link of lines) {
+    const a = byId.get(link.from), b = byId.get(link.to);
+    const x1 = a.left + a.w / 2, y1 = a.top + a.h / 2, x2 = b.left + b.w / 2, y2 = b.top + b.h / 2;
+    svg.append(make("path", { class: "mini-link", d: `M${x1} ${y1} C${(x1 + x2) / 2} ${y1}, ${(x1 + x2) / 2} ${y2}, ${x2} ${y2}` }));
   }
+  for (const box of boxes) {
+    const { card } = box;
+    const g = make("g", { class: `mini-item mini-${card.kind}${card.completedAt ? " mini-done" : ""}` });
+    if (box.style) g.dataset.noteStyle = box.style;
+    g.style.setProperty("--mini-color", box.accent);
+    const r = box.style === "circle" ? box.w / 2 : Math.min(16 * box.scale, box.h / 2);
+    if (card.kind !== "label") {
+      if (card.kind === "canvas") {
+        g.append(make("rect", { class: "mini-stack", x: box.left + 12, y: box.top + 12, width: box.w, height: box.h, rx: r }));
+      }
+      g.append(make("rect", { class: "mini-body", x: box.left, y: box.top, width: box.w, height: box.h, rx: r }));
+      if (box.style !== "sticky" && box.style !== "circle" && card.kind !== "image") {
+        g.append(make("rect", { class: "mini-edge", x: box.left - 1, y: box.top + 14 * box.scale, width: 5 * box.scale, height: Math.max(4, box.h - 28 * box.scale), rx: 2 * box.scale }));
+      }
+    }
+    const fontSize = card.kind === "label" ? (card.fontSize || 26) : 15 * box.scale * (box.fs || 1);
+    const title = (card.title || "").trim();
+    if (title && card.kind !== "image") {
+      const inner = card.kind === "label" ? 1e9 : box.w - (box.style === "circle" ? box.w * .3 : 30 * box.scale);
+      const perLine = Math.max(4, Math.floor(inner / (fontSize * .56)));
+      const maxLines = card.kind === "label" ? 1 : Math.max(1, Math.min(3, Math.floor((box.h - 20 * box.scale) / (fontSize * 1.3))));
+      const words = title.split(/\s+/);
+      const rows = [""];
+      for (const word of words) {
+        const next = rows.at(-1) ? `${rows.at(-1)} ${word}` : word;
+        if (next.length <= perLine || !rows.at(-1)) rows[rows.length - 1] = next.slice(0, perLine);
+        else rows.push(word.slice(0, perLine));
+      }
+      if (rows.length > maxLines) { rows.length = maxLines; rows[maxLines - 1] = `${rows[maxLines - 1].slice(0, perLine - 1)}…`; }
+      const centred = box.style === "circle";
+      const x = centred ? box.left + box.w / 2 : card.kind === "label" ? box.left : box.left + (box.style === "sticky" ? 14 : 16) * box.scale;
+      const y0 = centred ? box.top + box.h / 2 - (rows.length - 1) * fontSize * .65 : card.kind === "label" ? box.top + fontSize : box.top + 14 * box.scale + fontSize;
+      const text = make("text", { class: "mini-title", x, y: y0, "font-size": fontSize, "text-anchor": centred ? "middle" : "start" });
+      rows.forEach((row, i) => {
+        const span = make("tspan", { x, dy: i ? fontSize * 1.3 : 0 });
+        span.textContent = row;
+        text.append(span);
+      });
+      g.append(text);
+    }
+    svg.append(g);
+  }
+  el.append(svg);
 }
 
 function renderCard(task, el, i, t) {
@@ -636,6 +852,12 @@ function renderCard(task, el, i, t) {
       title.classList.toggle("placeholder", !task.title);
     }
     renderTimer(task, el, t);
+  } else if (task.kind === "counter") {
+    if (!editing) {
+      setText(title, task.title || "Counter");
+      title.classList.toggle("placeholder", !task.title);
+    }
+    renderCounter(task, el, t);
   } else if (task.kind === "task") {
     const active = isTask(task);
     el.classList.toggle("plain-note", !active);
@@ -652,10 +874,13 @@ function renderCard(task, el, i, t) {
       title.classList.toggle("placeholder", !task.title);
       setText(el.querySelector(".notes"), task.notes);
     }
-    const meta = !active ? "" : task.completedAt ? "Done" : covered ? `Covered by “${covered.title || "Untitled"}”` : dueText(task, t);
+    const repeat = active && task.repeat ? `↻ ${repeatLabel(task.repeat)}` : "";
+    const meta = !active ? "" : task.completedAt
+      ? (repeat && task.due ? `${repeat} · done, back ${formatDate(task.due)}` : "Done")
+      : covered ? `Covered by “${covered.title || "Untitled"}”` : [repeat, dueText(task, t)].filter(Boolean).join(" · ");
     setText(el.querySelector(".meta"), meta);
     const check = el.querySelector(".check");
-    const hasChecklist = active && task.checklist?.length > 0;
+    const hasChecklist = active && store.childrenOf(task.id).length > 0;
     el.classList.toggle("has-checklist", hasChecklist);
     check.hidden = !active || hasChecklist;
     setText(check, task.completedAt ? "✓" : "");
@@ -777,6 +1002,13 @@ function render() {
     ? "This canvas is empty. Double-click to add a note, or drag cards onto its card from the canvas above."
     : "Double-click anywhere to add a note";
   links.renderLinks();
+  // Subtask notes that arrived stacked on their parent (new, converted or synced) get laid out.
+  for (const p of store.board.tasks) {
+    if (p.subtaskView !== "nodes" || !els.has(p.id) || drag) continue;
+    if (store.childrenOf(p.id).some((k) => !k.subPlaced && k.x === p.x && k.y === p.y && els.has(k.id))) {
+      requestAnimationFrame(() => layoutSubtasks(p.id));
+    }
+  }
   renderCrumbs();
   renderFilters();
   updatePanel();
@@ -877,7 +1109,7 @@ function closeEditor() {
 
 function removeIfEmpty(id) {
   const t = store.get(id);
-  if (t && (t.kind === "task" || t.kind === "label") && id !== editingId && !t.title.trim() && !t.notes.trim() && !t.due && !t.checklist?.length && !t.webLinks?.length) {
+  if (t && (t.kind === "task" || t.kind === "label") && id !== editingId && !t.title.trim() && !t.notes.trim() && !t.due && !store.childrenOf(id).length && !t.parentId && !t.webLinks?.length) {
     if (store.board.links.some((l) => l.type === "attachment" && (l.from === id || l.to === id))) return;
     const linked = store.board.links.filter((l) => l.from === id || l.to === id).map((l) => l.id);
     store.removeMany({ taskIds: [id] });
@@ -906,10 +1138,18 @@ function updatePanel() {
   const active = isTask(task);
   panel.dataset.kind = task.kind;
   panel.dataset.taskMode = String(active);
-  panel.dataset.hasChecklist = String(active && task.checklist?.length > 0);
+  const subtasks = task.kind === "task" ? store.childrenOf(task.id) : [];
+  panel.dataset.hasChecklist = String(active && subtasks.length > 0);
+  const parentTask = store.get(task.parentId);
+  parentLink.hidden = !parentTask;
+  if (parentTask) setText(parentLink, `↑ Subtask of “${parentTask.title || "Untitled"}”`);
+  for (const b of viewSwitch.querySelectorAll("button")) {
+    b.setAttribute("aria-pressed", String((task.subtaskView === "nodes" ? "nodes" : "list") === b.dataset.view));
+  }
+  viewSwitch.hidden = !subtasks.length;
   taskMode.checked = active;
   setText(editorHeading, task.kind === "task" ? (active ? "Task" : "Note") :
-    ({ canvas: "Sub-canvas", label: "Label", timer: "Timer", image: "Image", file: "File" })[task.kind]);
+    ({ canvas: "Sub-canvas", label: "Label", timer: "Timer", counter: "Counter", image: "Image", file: "File" })[task.kind]);
   // Refresh fields on a new selection, or when something else changed them (never while typing in them).
   const fresh = panelTaskId !== task.id;
   if (fresh) {
@@ -919,8 +1159,8 @@ function updatePanel() {
   updateChecklist(task, fresh);
   if (task.kind === "task") {
     styleInput.value = noteStyle(task.noteStyle);
-    const total = task.checklist?.length || 0;
-    const done = task.checklist?.filter((item) => item.done).length || 0;
+    const total = subtasks.length;
+    const done = subtasks.filter((k) => k.completedAt).length;
     setText(checklistProgress, total ? `${done} of ${total} done` : "");
     checklistMeter.hidden = !total;
     checklistMeter.style.setProperty("--fraction", `${total ? done * 100 / total : 0}%`);
@@ -932,7 +1172,17 @@ function updatePanel() {
     setText(timerLimitLabel, mode === "count-up" ? "Target number" : mode === "count-down" ? "Starting number" : "Duration in seconds");
     if (fresh || document.activeElement !== timerLimit) timerLimit.value = String(limit);
   }
-  if (task.kind === "task") renderNoteAttachments(task);
+  if (task.kind === "task") {
+    renderNoteAttachments(task);
+    const rule = task.repeat;
+    repeatInput.value = rule?.every || "";
+    repeatNField.hidden = rule?.every !== "days";
+    if (rule?.every === "days" && document.activeElement !== repeatN) repeatN.value = String(rule.n);
+    setText(repeatInfo, !rule ? "" : `${task.repeatCount ? `Done ${task.repeatCount} time${task.repeatCount === 1 ? "" : "s"} so far. ` : ""}When you complete it, it comes back unticked on the next due day.`);
+  }
+  for (const hook of panelHooks) {
+    try { hook(task, fresh); } catch (e) { console.warn(e); }
+  }
   if (fresh || (document.activeElement !== fTitle && fTitle.value !== task.title)) fTitle.value = task.title;
   if (fresh || (document.activeElement !== fNotes && fNotes.value !== task.notes)) fNotes.value = task.notes;
   panelTaskId = task.id;
@@ -1056,6 +1306,21 @@ $("#btn-attach-file").addEventListener("click", async () => {
 
 fTitle.addEventListener("input", () => { store.update(selectedId, { title: fTitle.value }); render(); });
 fNotes.addEventListener("input", () => { store.update(selectedId, { notes: fNotes.value }); render(); });
+function setRepeat() {
+  const task = store.get(selectedId);
+  if (!isTask(task)) return;
+  const repeat = normalizeRepeat({ every: repeatInput.value, n: repeatN.valueAsNumber || task.repeat?.n || 2 });
+  store.update(task.id, { repeat, ...(repeat && !task.due ? { due: todayIso() } : {}), ...(repeat ? {} : { repeatUndo: null }) });
+  render();
+}
+repeatInput.addEventListener("change", setRepeat);
+parentLink.addEventListener("click", () => { const id = store.get(selectedId)?.parentId; if (id) openEditor(id); });
+viewSwitch.addEventListener("click", (e) => {
+  const view = e.target.closest("button[data-view]")?.dataset.view;
+  if (view && selectedId) { setSubtaskView(selectedId, view); render(); }
+});
+repeatN.addEventListener("change", () => { if (repeatN.validity.valid && repeatN.value) setRepeat(); });
+
 fDue.addEventListener("change", () => { store.update(selectedId, { due: fDue.value || null }); render(); });
 clearDueButton.addEventListener("click", () => { store.update(selectedId, { due: null }); render(); });
 for (const button of panel.querySelectorAll("[data-due-offset]")) {
@@ -1204,7 +1469,10 @@ function createTask({ title = "", notes = "", due = null, x, y, completedAt = nu
   };
   if (kind === "task") task.noteStyle = noteStyle(extra.noteStyle ?? canvasSettings.get("defaultNoteStyle", "card"));
   if (kind === "timer") task.timer = normalizeTimer(extra.timer);
-  store.add(task);
+  if (kind === "counter") task.counter = normalizeCounter(extra.counter, iso);
+  if (kind === "task" && extra.repeat) task.repeat = normalizeRepeat(extra.repeat);
+  store.add(task, { quiet: !!extra.quiet });
+  delete task.quiet;
   return task;
 }
 
@@ -1249,8 +1517,16 @@ function newTaskAt(x, y) {
 function toggleComplete(id) {
   const t = store.get(id);
   if (!isTask(t)) return;
-  if (t.checklist?.length) {
-    openEditor(id, $("#f-checklist-item"));
+  const kids = store.subtreeOf(id);
+  if (kids.length) {
+    // Ticking a task with subtasks ticks them all (unticking unticks them all), with Undo.
+    const before = kids.map((k) => [k.id, k.completedAt]);
+    const done = !t.completedAt;
+    store.setDone(id, done);
+    render();
+    setUndo(done ? `Completed “${t.title || "Untitled"}” and its subtasks` : `Reopened the subtasks of “${t.title || "Untitled"}”`, () => {
+      for (const [kid, at] of before) if (store.get(kid)) store.update(kid, { completedAt: at }, { quiet: true });
+    });
     return;
   }
   store.update(id, { completedAt: t.completedAt ? null : new Date().toISOString() });
@@ -1423,12 +1699,21 @@ function updateHandle(sx, sy) {
     if (!best || z > best.z) best = { id, side, z };
   }
   if (!best) return hideHandle();
+  // The + rides along the nearest edge, following the pointer (kept clear of the rounded corners).
   const t = store.get(best.id);
-  const p = links.sidePoint(t, best.side, 16 / cam.z);
+  const el = els.get(best.id);
+  const w = toWorld(sx, sy);
+  const hw = el.offsetWidth / 2, hh = el.offsetHeight / 2;
+  const inset = Math.min(18, hw, hh);
+  const horizontal = best.side === "top" || best.side === "bottom";
+  const along = horizontal
+    ? Math.max(-hw + inset, Math.min(hw - inset, w.x - t.x))
+    : Math.max(-hh + inset, Math.min(hh - inset, w.y - t.y));
+  const p = links.sidePoint(t, best.side, 16 / cam.z, along);
   const screen = toScreen(p.x, p.y);
   positionHandle(screen.x, screen.y);
   handle.hidden = false;
-  handleFor = { id: best.id, side: best.side };
+  handleFor = { id: best.id, side: best.side, along };
 }
 
 function positionHandle(x, y) {
@@ -1437,9 +1722,9 @@ function positionHandle(x, y) {
 }
 
 /** Where to put something new next to a card, on the given side. */
-function spotBeside(id, side) {
+function spotBeside(id, side, along = 0) {
   const t = store.get(id);
-  const p = links.sidePoint(t, side || "right", 0);
+  const p = links.sidePoint(t, side || "right", 0, along);
   const off = 150;
   const d = { top: [0, -off - 40], bottom: [0, off + 40], left: [-off - 100, 0], right: [off + 100, 0] }[side || "right"];
   return { x: p.x + d[0], y: p.y + d[1] };
@@ -1460,6 +1745,8 @@ function showPlusMenu(fromId, sx, sy, pos, anchor) {
     { label: "Note", icon: "✎", onClick: () => addText({ taskMode: false }) },
     { label: "Label", icon: "T", hint: "Text directly on the canvas", onClick: () => addText({ kind: "label" }) },
     { label: "Timer", icon: "◷", hint: "Stopwatch, countdown or number counter", onClick: () => addText({ kind: "timer" }) },
+    { label: "Counter", icon: "◔", hint: "Counts each time something happens, e.g. a task is done",
+      onClick: () => { const t = createTask({ kind: "counter", title: "Tasks done", x: pos.x, y: pos.y }); linkTo(t); select(t.id); openEditor(t.id); } },
     {
       label: "Task", icon: "✎", hint: fromId ? "A new card, linked to this one" : "A new card",
       onClick: () => {
@@ -1536,18 +1823,26 @@ canvas.addEventListener("contextmenu", (e) => {
   if (!t) return;
   select(t.id);
   const items = [];
-  if (t.kind === "task" || t.kind === "label" || t.kind === "timer") {
+  if (t.kind === "task" || t.kind === "label" || t.kind === "timer" || t.kind === "counter") {
     items.push({ label: t.kind === "label" ? "Edit text" : "Open", icon: "✎", hint: t.kind === "label" ? "" : "Double-click",
       onClick: () => t.kind === "label" ? startEdit(t.id) : openEditor(t.id) });
     if (t.kind === "label") items.push({ label: "Details…", icon: "⋯", onClick: () => openEditor(t.id) });
     if (t.kind === "task") items.push({ label: "Attach file…", icon: "+", onClick: () => { openEditor(t.id); $("#btn-attach-file").click(); } });
-    if (isTask(t)) items.push({ label: t.checklist?.length ? "Open checklist" : t.completedAt ? "Mark not done" : "Mark complete",
+    const hasKids = t.kind === "task" && store.childrenOf(t.id).length > 0;
+    if (isTask(t)) items.push({ label: t.completedAt ? (hasKids ? "Reopen with subtasks" : "Mark not done") : hasKids ? "Complete with all subtasks" : "Mark complete",
       icon: "✓", onClick: () => toggleComplete(t.id) });
+    if (hasKids) items.push(t.subtaskView === "nodes"
+      ? { label: "Fold subtasks into the card", icon: "⤡", onClick: () => setSubtaskView(t.id, "list") }
+      : { label: "Show subtasks as notes", icon: "⤢", onClick: () => setSubtaskView(t.id, "nodes") });
+    if (t.parentId) items.push({ label: "Detach from parent", icon: "↸", hint: `Subtask of “${store.get(t.parentId)?.title || "Untitled"}”`, onClick: () => detachSubtask(t.id) });
     if (t.kind === "timer") items.push({ label: "Timer settings", icon: "◷", onClick: () => openEditor(t.id, timerMode) });
+    if (t.kind === "counter") items.push({ label: "Add one", icon: "+", onClick: () => { store.addTally(t.id, 1); render(); } });
   } else {
     items.push({ label: t.kind === "canvas" ? "Open" : "Open file", icon: "↗", onClick: () => openElement(t.id) });
     items.push({ label: "Details…", icon: "✎", onClick: () => openEditor(t.id, fTitle) });
   }
+  items.push({ label: "Add…", icon: "+", hint: "A linked note, task, image, file…",
+    onClick: () => requestAnimationFrame(() => showPlusMenu(t.id, e.clientX, e.clientY, spotBeside(t.id, "right"))) });
   if (colorable(t)) {
     items.push({ separator: true }, { header: "Colour" }, { swatches: colorSwatches(t), onPick: (k) => setColor(t.id, k) });
   }
@@ -1564,9 +1859,14 @@ canvas.addEventListener("contextmenu", (e) => {
 });
 
 // ---------- Pointer input: pan, drag cards, draw links ----------
+// A note made bigger by hand gets bigger text (documents keep reading size).
+const NOTE_BASE_WIDTH = { card: 190, sticky: 190, circle: 200 };
 function setNoteSize(el, width, height) {
   el.style.setProperty("--note-width", Number.isFinite(width) ? `${width}px` : "");
   el.style.setProperty("--note-height", Number.isFinite(height) ? `${height}px` : "");
+  const base = NOTE_BASE_WIDTH[el.dataset.noteStyle];
+  const fs = base && Number.isFinite(width) ? Math.min(4, Math.max(.8, (width / base) ** .85)) : 1;
+  el.style.setProperty("--fs", fs.toFixed(3));
 }
 
 let drag = null;
@@ -1593,12 +1893,19 @@ canvas.addEventListener("pointerdown", (e) => {
     canvas.setPointerCapture(e.pointerId);
     return;
   }
-  if (e.target.closest(".check, .timer-controls, .link-chip, .link-hit, .subtask-toggle, .card-subtask-check")) return; // handled on click
+  if (e.target.closest(".check, .timer-controls, .counter-controls, .link-chip, .link-hit, .subtask-toggle, .subtask-view, .card-subtask-check")) return; // handled on click
+  const row = e.button === 0 && e.target.closest(".card-subtask-list li[data-subtask-row]");
+  if (row) {
+    // A subtask row on a card can be dragged out (a note of its own) or onto another task.
+    drag = { kind: "row", id: row.dataset.subtaskRow, row, sx: e.clientX, sy: e.clientY, moved: false };
+    canvas.setPointerCapture(e.pointerId);
+    return;
+  }
   if (e.target.closest("[contenteditable]")) return; // placing the caret while editing
   if (e.button === 0 && e.target.closest('[data-note-style="document"] .notes')) return; // reading and text selection
   if (e.target === handle && handleFor && e.button === 0) {
     const t = store.get(handleFor.id);
-    drag = { kind: "link", from: handleFor.id, side: handleFor.side, start: links.sidePoint(t, handleFor.side, 0), sx: e.clientX, sy: e.clientY, moved: false };
+    drag = { kind: "link", from: handleFor.id, side: handleFor.side, along: handleFor.along, start: links.sidePoint(t, handleFor.side, 0, handleFor.along), sx: e.clientX, sy: e.clientY, moved: false };
     canvas.setPointerCapture(e.pointerId);
     return;
   }
@@ -1612,6 +1919,10 @@ canvas.addEventListener("pointerdown", (e) => {
     const resizing = e.target.closest(".resize-grip");
     drag = { kind: resizing ? "resize" : "card", id: t.id, el,
       sx: e.clientX, sy: e.clientY, ox: t.x, oy: t.y, moved: false };
+    if (!resizing && t.kind === "task") {
+      // Subtask notes travel with their parent.
+      drag.followers = store.subtreeOf(t.id).filter((k) => els.has(k.id)).map((k) => ({ id: k.id, el: els.get(k.id), ox: k.x, oy: k.y }));
+    }
     if (resizing) {
       const scale = Number(el.style.getPropertyValue("--s")) || 1;
       Object.assign(drag, { scale, width: el.offsetWidth, height: el.offsetHeight,
@@ -1634,6 +1945,14 @@ canvas.addEventListener("pointermove", (e) => {
   if (!drag.moved) {
     drag.moved = true;
     if (drag.kind === "card") { drag.el.classList.add("dragging"); hideHandle(); }
+    else if (drag.kind === "row") {
+      hideHandle();
+      drag.ghost = document.createElement("div");
+      drag.ghost.className = "subtask-ghost";
+      drag.ghost.textContent = store.get(drag.id)?.title || "Untitled subtask";
+      world.appendChild(drag.ghost);
+      drag.row.classList.add("dragging-out");
+    }
     else if (drag.kind === "resize") { drag.el.classList.add("resizing", "sized"); hideHandle(); }
     else if (drag.kind === "pan") { canvas.classList.add("panning"); hideHandle(); }
     else if (drag.kind === "link") { handle.classList.add("active"); }
@@ -1645,9 +1964,23 @@ canvas.addEventListener("pointermove", (e) => {
     drag.y = drag.oy + dy / cam.z;
     drag.el.style.left = `${drag.x}px`;
     drag.el.style.top = `${drag.y}px`;
+    for (const f of drag.followers || []) {
+      f.el.style.left = `${f.ox + dx / cam.z}px`;
+      f.el.style.top = `${f.oy + dy / cam.z}px`;
+    }
     links.renderLinks();
     const over = cardAt(e.clientX, e.clientY, drag.id);
     setHighlight("drop-target", over?.dataset.kind === "canvas" ? over : null);
+    hoverToChild(over, t);
+  } else if (drag.kind === "row") {
+    const w = toWorld(e.clientX, e.clientY);
+    drag.ghost.style.left = `${w.x}px`;
+    drag.ghost.style.top = `${w.y}px`;
+    const over = cardAt(e.clientX, e.clientY, drag.id);
+    const t = store.get(drag.id);
+    const ok = over && canAdopt(over, t) && over.dataset.id !== t?.parentId;
+    setHighlight("child-target", ok ? over : null);
+    drag.target = ok ? over.dataset.id : null;
   } else if (drag.kind === "resize") {
     const { el, scale, width, height, ox, oy } = drag;
     if (drag.fontSize !== null) {
@@ -1677,10 +2010,49 @@ canvas.addEventListener("pointermove", (e) => {
   }
 });
 
+/** Can the card element `over` take task `t` as a subtask? */
+function canAdopt(over, t) {
+  if (!over || !t || t.kind !== "task" || over.dataset.kind !== "task") return false;
+  return !store.isUnder(over.dataset.id, t.id);
+}
+
+/** Holding a dragged task over another task for a moment offers to make it a subtask. */
+const ADOPT_DELAY_MS = 450;
+function hoverToChild(over, t) {
+  const id = canAdopt(over, t) && over.dataset.id !== t.parentId ? over.dataset.id : null;
+  if (id === drag.hoverId) return;
+  clearTimeout(drag.hoverTimer);
+  drag.hoverId = id;
+  drag.target = null;
+  setHighlight("child-target", null);
+  setHighlight("child-pending", id ? over : null);
+  if (!id) return;
+  const d = drag;
+  d.hoverTimer = setTimeout(() => {
+    if (drag !== d || d.hoverId !== id) return;
+    d.target = id;
+    setHighlight("child-pending", null);
+    setHighlight("child-target", els.get(id));
+  }, ADOPT_DELAY_MS);
+}
+
 function endDrag(e) {
   if (!drag) return;
   const d = drag;
   drag = null;
+  clearTimeout(d.hoverTimer);
+  setHighlight("child-target", null);
+  setHighlight("child-pending", null);
+  if (d.kind === "row") {
+    d.ghost?.remove();
+    d.row.classList.remove("dragging-out");
+    suppressCanvasClick = d.moved;
+    if (!d.moved || e.type !== "pointerup") return;
+    if (d.target) makeSubtask(d.id, d.target);
+    else if (!cardAt(e.clientX, e.clientY, d.id)) detachSubtask(d.id, toWorld(e.clientX, e.clientY));
+    render();
+    return;
+  }
   suppressCanvasClick = d.moved || d.kind === "link";
   if (d.kind === "inspect" && !d.moved) {
     suppressCanvasClick = true;
@@ -1703,10 +2075,15 @@ function endDrag(e) {
       render();
     } else if (d.moved) {
       const over = cardAt(e.clientX, e.clientY, d.id);
-      if (over?.dataset.kind === "canvas" && over.dataset.id !== d.id) {
+      const ddx = d.x - d.ox, ddy = d.y - d.oy;
+      if (d.target) {
+        makeSubtask(d.id, d.target);
+      } else if (over?.dataset.kind === "canvas" && over.dataset.id !== d.id) {
         moveToCanvas(d.id, over.dataset.id);
       } else {
-        store.update(d.id, { x: d.x, y: d.y });
+        // A subtask note moved by hand keeps its spot when the column is tidied.
+        store.update(d.id, { x: d.x, y: d.y, ...(t.parentId ? { subPlaced: true } : {}) });
+        for (const f of d.followers || []) if (store.get(f.id)) store.update(f.id, { x: f.ox + ddx, y: f.oy + ddy }, { quiet: true });
         render();
       }
     } else if (t?.kind === "canvas" && e?.type === "pointerup") {
@@ -1720,7 +2097,7 @@ function endDrag(e) {
     hideHandle();
     if (e?.type !== "pointerup") return;
     if (!d.moved) {
-      showPlusMenu(d.from, e.clientX + 12, e.clientY, spotBeside(d.from, d.side));
+      showPlusMenu(d.from, e.clientX + 12, e.clientY, spotBeside(d.from, d.side, d.along));
       return;
     }
     const target = cardAt(e.clientX, e.clientY, d.from);
@@ -1756,10 +2133,26 @@ canvas.addEventListener("click", (e) => {
     }
     return;
   }
+  const counterButton = hit?.closest("[data-counter-action]");
+  if (counterButton && e.target.closest("[data-counter-action]") === counterButton) {
+    const id = counterButton.closest(".card").dataset.id;
+    store.addTally(id, counterButton.dataset.counterAction === "minus" ? -1 : 1);
+    render();
+    return;
+  }
   const check = hit?.closest(".check");
   if (check && e.target.closest(".check") === check) return toggleComplete(check.closest(".card").dataset.id);
+  const viewButton = hit?.closest(".subtask-view");
+  if (viewButton && e.target.closest(".subtask-view") === viewButton) {
+    const id = viewButton.closest(".card").dataset.id;
+    return setSubtaskView(id, store.get(id)?.subtaskView === "nodes" ? "list" : "nodes");
+  }
   const subtaskToggle = hit?.closest(".subtask-toggle");
-  if (subtaskToggle && e.target.closest(".subtask-toggle") === subtaskToggle) return toggleCardSubtasks(subtaskToggle.closest(".card").dataset.id);
+  if (subtaskToggle && e.target.closest(".subtask-toggle") === subtaskToggle) {
+    const id = subtaskToggle.closest(".card").dataset.id;
+    if (store.get(id)?.subtaskView === "nodes") return setSubtaskView(id, "list");
+    return toggleCardSubtasks(id);
+  }
   const subtaskTick = hit?.closest(".card-subtask-check");
   if (subtaskTick && e.target.closest(".card-subtask-check") === subtaskTick) {
     const id = subtaskTick.closest(".card").dataset.id;
@@ -1773,13 +2166,13 @@ canvas.addEventListener("click", (e) => {
 canvas.addEventListener("dblclick", (e) => {
   if (suppressCanvasClick) return;
   const hit = document.elementFromPoint(e.clientX, e.clientY);
-  if (hit?.closest('.check, .subtask-toggle, .card-subtasks, .timer-controls, #link-handle, .link-chip, .link-hit, .resize-grip, [contenteditable], [data-note-style="document"] .notes')) return;
+  if (hit?.closest('.check, .subtask-toggle, .card-subtasks, .timer-controls, .counter-controls, #link-handle, .link-chip, .link-hit, .resize-grip, [contenteditable], [data-note-style="document"] .notes')) return;
   const cardEl = hit?.closest(".card");
   if (cardEl) {
     const t = store.get(cardEl.dataset.id);
     if (!t) return;
     if (t.kind === "label") startEdit(t.id);
-    else if (t.kind === "task" || t.kind === "timer") openEditor(t.id);
+    else if (t.kind === "task" || t.kind === "timer" || t.kind === "counter") openEditor(t.id);
     else if (t.kind === "image" || t.kind === "file") openElement(t.id);
     return;
   }
@@ -1847,7 +2240,7 @@ addEventListener("keydown", (e) => {
   if (editorOpen) {
     // The focus editor is in front: only its own shortcuts apply.
     if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); closeEditor(); }
-    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && isTask(store.get(selectedId)) && !store.get(selectedId).checklist?.length) {
+    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && isTask(store.get(selectedId)) && !store.childrenOf(selectedId).length) {
       e.preventDefault(); toggleComplete(selectedId);
     }
     return;
@@ -1995,6 +2388,15 @@ function revealTask(id) {
   if (!t) return;
   if (t.kind === "canvas" && t.workspace) return enterCanvas(t.id);
   if (dashboardOpen || (t.canvasId ?? null) !== currentCanvas) enterCanvas(t.canvasId ?? null);
+  const folded = t.parentId && store.foldedInto(t);
+  if (folded) {
+    // Hidden in a parent's card: show that card with its list open, then open the subtask.
+    openSubtasks.add(folded.id);
+    select(folded.id);
+    focusTask(folded.id);
+    openEditor(id);
+    return;
+  }
   select(id);
   focusTask(id);
 }
@@ -2026,6 +2428,12 @@ export const app = {
   canvasActions: $("#canvas-actions"),
   addDecorator: (fn) => decorators.push(fn),       // (task, cardEl) on every render
   addKeyHandler: (fn) => keyHandlers.push(fn),     // (keydownEvent) -> true if handled
+  addPanelHook: (fn) => panelHooks.push(fn),       // (element, fresh) whenever the editor refreshes
+  openEditor,                // (id, focusElement?)
+  moveToCanvas,              // (id, canvasId, {x, y}?) with an Undo toast
+  setSubtaskView,            // (parentId, "list" | "nodes")
+  makeSubtask,               // (id, parentId) with an Undo toast
+  detachSubtask,             // (id, {x, y}?)
   settings,                  // per-device preferences (not synced)
   secrets,                   // OS keychain
   attachments,               // save/read/list/open attachment files; changed(id) after downloading one
@@ -2047,16 +2455,17 @@ window.canvasPlanner = app; // handy for debugging in devtools
 
 // ---------- Start ----------
 store.setErrorHandler((msg) => toast(`Couldn't save: ${msg}`));
-links.initLinks(world, { els, isVisible, removeLink, render });
+links.initLinks(world, { els, isVisible, removeLink, render, setSubtaskView, detachSubtask, makeSubtask });
 
 async function start() {
   const status = await store.load();
   if (status === "recovered") toast("Your board file was damaged, so the last backup was loaded.");
   if (status === "corrupt") toast("Your board file couldn't be read. Starting empty; the old file is kept in the data folder.", { ms: 15000 });
 
+  store.reopenRepeats(); // repeating tasks due again today come back unticked
   openDashboard();
 
-  setInterval(render, 60 * 1000); // let cards keep growing while the app is open
+  setInterval(() => { store.reopenRepeats(); render(); }, 60 * 1000); // let cards keep growing while the app is open
   document.fonts?.ready.then(() => refitAll(els.values())); // titles were measured before the fonts arrived
   setInterval(() => {
     const time = now();
@@ -2067,7 +2476,7 @@ async function start() {
     }
   }, 200);
 
-  for (const name of ["sync", "importer", "extras"]) {
+  for (const name of ["sync", "importer", "extras", "automations"]) {
     try {
       const mod = await import(`./${name}.js`);
       await mod.init?.(app);

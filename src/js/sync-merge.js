@@ -1,6 +1,9 @@
 // Pure merge logic for GitHub sync. No DOM, no app access: runs in node for tests.
 //
-// Board shape: { version: 1, tasks: [...], links: [...], deleted: { id: isoDeletedAt } }
+// Board shape: { version: 1, tasks: [...], links: [...], deleted: { id: isoDeletedAt },
+//                automations: [...], tally: { id: entry }, fired: { key: entry } }
+// Automations merge like tasks and links. `tally` (counter entries) and `fired`
+// (triggers that already went off) only ever gain entries, so they merge as a union.
 // Tasks and links both have unique ids (UUIDs) and share the one `deleted` map.
 // A board from an older version may have no `links`; that counts as [].
 //
@@ -43,6 +46,24 @@ function itemsOf(board, key) {
 }
 const tasksOf = (board) => itemsOf(board, "tasks");
 const linksOf = (board) => itemsOf(board, "links");
+const automationsOf = (board) => itemsOf(board, "automations");
+
+/** A plain {key: value} map from the board, or {}. */
+function mapOf(board, key) {
+  const m = board?.[key];
+  return m && typeof m === "object" && !Array.isArray(m) ? m : {};
+}
+
+/**
+ * Union of two append-only maps (counter entries, fired-trigger keys). Entries never change
+ * after they're written, so keeping every key from both sides loses nothing.
+ */
+function unionMaps(a, b) {
+  const out = {};
+  for (const [k, v] of Object.entries(b)) if (v && typeof v === "object") out[k] = v;
+  for (const [k, v] of Object.entries(a)) if (v && typeof v === "object") out[k] = v;
+  return out;
+}
 
 function tombstonesOf(board) {
   const d = board?.deleted;
@@ -78,6 +99,7 @@ export function mergeBoards(local, remote, { now = Date.now() } = {}) {
   const inputIds = new Set(); // every id either input still holds (for pruning)
   const tasks = combine(tasksOf(local), tasksOf(remote), deleted, inputIds);
   const links = combine(linksOf(local), linksOf(remote), deleted, inputIds);
+  const automations = combine(automationsOf(local), automationsOf(remote), deleted, inputIds);
 
   // 3. Prune old tombstones, but keep one while an input still has the item it removes.
   for (const [id, at] of Object.entries(deleted)) {
@@ -87,6 +109,10 @@ export function mergeBoards(local, remote, { now = Date.now() } = {}) {
   // Keep unknown top-level fields (remote first, local overrides), then the known ones.
   const extra = { ...(remote && typeof remote === "object" ? remote : {}), ...(local || {}) };
   const out = { ...extra, version: 1, tasks, links, deleted };
+  if (automations.length || "automations" in extra) out.automations = automations;
+  for (const key of ["tally", "fired"]) {
+    if (key in extra) out[key] = unionMaps(mapOf(local, key), mapOf(remote, key));
+  }
   if (local?.rootCover && remote?.rootCover) out.rootCover = newer(local.rootCover, remote.rootCover);
   return JSON.parse(JSON.stringify(out)); // deep copy: no shared references with inputs
 }
@@ -138,6 +164,7 @@ export function sameBoard(a, b, { ignoreTaskOrder = false } = {}) {
     if (ignoreTaskOrder) {
       y.tasks = [...tasksOf(x)].sort(byId);
       y.links = [...linksOf(x)].sort(byId);
+      if (Array.isArray(x.automations)) y.automations = [...automationsOf(x)].sort(byId);
     }
     return y;
   };

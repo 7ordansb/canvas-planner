@@ -619,3 +619,203 @@ input[type="checkbox"]:checked::before { transform: translateX(8px); }
 .dashboard-metric strong { order: -1; }
 #toolbar-slot { margin-left: auto; }
 .card.kind-task .meta:empty { display: none; }
+
+/* Text, padding and the tick grow with a note's size (--fs) as well as its age (--s). */
+.card.kind-task:not([data-note-style="document"]) {
+  --t: calc(var(--s) * var(--fs, 1));
+  font-size: calc(15px * var(--t));
+  padding: calc(12px * var(--t)) calc(14px * var(--t)) calc(12px * var(--t)) calc(40px * var(--t));
+}
+.card.kind-task.has-checklist:not([data-note-style="circle"], [data-note-style="document"]) { padding-inline-start: calc(14px * var(--t)); }
+.card.kind-task.plain-note:not([data-note-style="circle"], [data-note-style="document"]) { padding-inline-start: calc(12px * var(--t)); }
+.card.kind-task[data-note-style="circle"] { padding: 0; }
+.card.kind-task:not([data-note-style="document"]) .check {
+  left: calc(12px * var(--t)); top: calc(13px * var(--t));
+  width: calc(18px * var(--t)); height: calc(18px * var(--t));
+  font-size: calc(11px * var(--t));
+}
+.card.kind-task[data-note-style="circle"] .check { left: 50%; top: 7%; }
+
+/* Canvas previews (dashboard tiles and sub-canvas cards): a fitted picture of the canvas */
+.canvas-miniature { background: radial-gradient(var(--dot) 1px, transparent 1.3px) 0 0 / 10px 10px, color-mix(in srgb, var(--bg) 92%, var(--accent)); }
+.mini-svg { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); overflow: visible; }
+.mini-link { fill: none; stroke: var(--stroke-2); stroke-width: 3; vector-effect: non-scaling-stroke; }
+.mini-body { fill: var(--card); stroke: var(--stroke-2); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.mini-stack { fill: var(--card); stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; opacity: .7; }
+.mini-edge { fill: var(--mini-color); }
+.mini-item[data-note-style="sticky"] .mini-body { fill: var(--mini-color); stroke: none; }
+.mini-item[data-note-style="circle"] .mini-body { stroke: var(--mini-color); stroke-width: 1.5; }
+.mini-image .mini-body { fill: color-mix(in srgb, var(--ink) 14%, var(--card)); }
+.mini-title { fill: var(--ink); font-family: var(--font); font-weight: 600; letter-spacing: -.01em; }
+.mini-item[data-note-style="sticky"] .mini-title { fill: #1d1d24; }
+.mini-label .mini-title { font-weight: 700; }
+.mini-done { opacity: .45; }
+.dashboard-miniature { height: 150px; }
+#toolbar-slot > .icon-tool { width: 34px; min-width: 34px; padding: 0; display: inline-grid; place-items: center; }
+
+/* ---------- Counters ---------- */
+.card.kind-counter {
+  width: 200px; padding: 12px 14px 12px;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  border: 1px solid var(--line); border-radius: 18px;
+  background: var(--card); color: var(--ink); box-shadow: var(--shadow);
+  text-align: center;
+}
+.card.kind-counter::before {
+  content: ""; position: absolute; left: -1px; top: 14px; bottom: 14px; width: 3px; border-radius: 0 4px 4px 0;
+  background: var(--accent); box-shadow: 0 0 14px var(--accent);
+}
+.card.kind-counter.goal-met::before { background: var(--ok); box-shadow: 0 0 14px var(--ok); }
+.kind-counter .title { font-size: 13px; font-weight: 600; color: var(--muted); max-width: 100%; overflow-wrap: anywhere; }
+.counter-body { position: relative; width: 104px; height: 104px; display: grid; place-items: center; }
+.counter-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.counter-ring circle { fill: none; stroke-width: 5; }
+.counter-ring .ring-track { stroke: var(--line); }
+.counter-ring .ring-fill {
+  stroke: var(--accent); stroke-linecap: round;
+  stroke-dasharray: calc(var(--progress, 0) * 1) 100;
+  transition: stroke-dasharray .5s var(--ease), stroke .3s;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 50%, transparent));
+}
+.card.kind-counter:not(.has-goal) .ring-fill { display: none; }
+.card.kind-counter.goal-met .ring-fill { stroke: var(--ok); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--ok) 55%, transparent)); }
+.counter-center { position: relative; display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.counter-value { font-size: 34px; font-weight: 750; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.counter-unit { margin-top: 4px; font-size: 11px; color: var(--muted); }
+.counter-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; font-size: 11px; color: var(--muted); }
+.counter-stats:empty { display: none; }
+.counter-goal { flex-basis: 100%; font-weight: 600; color: var(--ink); }
+.counter-chip { padding: 2px 7px; border-radius: 999px; background: var(--field); border: 1px solid var(--line); white-space: nowrap; }
+.counter-chip b { color: var(--ink); font-weight: 650; }
+.counter-controls { display: flex; gap: 6px; }
+.counter-controls button {
+  min-height: 28px; min-width: 34px; padding: 3px 12px; font-size: 13px; font-weight: 650;
+  border-radius: 9px; border: 1px solid var(--line); background: var(--field); color: var(--ink);
+}
+.counter-controls [data-counter-action="plus"] { color: #fff; border-color: transparent; background: linear-gradient(180deg, var(--accent-2), var(--accent)); }
+.counter-controls button:disabled { opacity: .4; }
+.card.kind-counter.distant .counter-controls,
+.card.kind-counter.distant .counter-stats { visibility: hidden; pointer-events: none; }
+.mini-counter .mini-body { rx: 18; }
+
+/* Editor: counter and repeat fields */
+#panel:not([data-kind="counter"]) .counter-only,
+#panel[data-kind="counter"] :is(.not-task, .editor-appearance) { display: none; }
+#f-counter { display: grid; gap: 10px; }
+#f-counter h3 + .trigger-fields, #f-counter .row { margin-top: -2px; }
+.counter-goal-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.counter-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.field-tip { margin: 0; color: var(--ink-3); font-size: 12px; }
+.field-tip:empty, #f-repeat-n-field[hidden] { display: none; }
+.trigger-fields, .trigger-filters, .action-fields { display: grid; gap: 8px; }
+.trigger-filters { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+
+/* ---------- Automations window ---------- */
+.modal.automations-window { width: min(760px, calc(100vw - 48px)); max-height: min(820px, calc(100vh - 48px)); overflow: auto; }
+.automations { display: grid; gap: 14px; }
+.automations-intro { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.automation-templates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.rule-list { display: grid; gap: 12px; }
+.rule-empty { margin: 0; padding: 18px; text-align: center; color: var(--muted); border: 1px dashed var(--stroke-2); border-radius: 14px; }
+.rule {
+  display: grid; gap: 12px; padding: 14px 16px;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--card);
+  box-shadow: var(--shadow); transition: opacity .2s;
+}
+.rule.off { opacity: .55; }
+.rule-head { display: flex; align-items: center; gap: 10px; }
+.rule-head .rule-name { flex: 1; min-width: 0; font-weight: 650; }
+.rule h4 { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+.rule-when, .rule-then { display: grid; gap: 8px; }
+.rule-then > h4 { margin-bottom: 0; }
+.rule-action { display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--field); border: 1px solid var(--line); }
+.action-type { display: flex; gap: 8px; align-items: center; }
+.action-type select { flex: 1; font-weight: 600; }
+.action-fields { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.action-delete { min-width: 30px; font-size: 16px; }
+.rule-then > button { justify-self: start; }
+.automations > .primary { justify-self: start; }
+
+/* Links hang like loose ropes (see links.js) */
+#link-layer .link { stroke-linecap: round; }
+#link-layer .temp-link { fill: none; }
+
+/* ---------- Subtasks as notes ---------- */
+/* The subtask bar on a card, with the "show as notes" button beside it. */
+.card-subtasks { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35em; align-items: center; }
+.card-subtasks > .card-subtask-list { grid-column: 1 / -1; }
+.subtask-view {
+  width: 2.1em; height: 2.1em; min-height: 0; padding: 0; border-radius: .7em;
+  display: grid; place-items: center;
+  background: var(--field); border: 1px solid var(--line); color: var(--muted);
+  font-size: .8em; cursor: pointer;
+}
+.subtask-view::before {
+  content: ""; width: 1.05em; height: 1.05em; background: currentColor;
+  /* Two small boxes branching out: "show as separate notes" */
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Crect x='1.5' y='5.5' width='5' height='5' rx='1.2'/%3E%3Crect x='10' y='1.5' width='4.5' height='4' rx='1.1'/%3E%3Crect x='10' y='10.5' width='4.5' height='4' rx='1.1'/%3E%3Cpath d='M6.5 8h1.5M8 3.5v9M8 3.5h2M8 12.5h2'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Crect x='1.5' y='5.5' width='5' height='5' rx='1.2'/%3E%3Crect x='10' y='1.5' width='4.5' height='4' rx='1.1'/%3E%3Crect x='10' y='10.5' width='4.5' height='4' rx='1.1'/%3E%3Cpath d='M6.5 8h1.5M8 3.5v9M8 3.5h2M8 12.5h2'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat;
+}
+.subtask-view:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--field)); }
+.subtask-view[aria-pressed="true"] { color: #fff; border-color: transparent; background: linear-gradient(180deg, var(--accent-2), var(--accent)); }
+.card.kind-task[data-note-style="sticky"] .subtask-view:not([aria-pressed="true"]) { background: rgb(0 0 0 / .06); border-color: rgb(0 0 0 / .08); color: inherit; }
+.card.subtasks-as-nodes .subtask-chevron { display: none; }
+.card-subtask-list li[data-subtask-row] { cursor: grab; }
+.card-subtask-list li.dragging-out { opacity: .35; }
+.card-subtask-count { margin-left: auto; padding-left: .4em; font-size: .8em; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* A subtask row being dragged off a card */
+.subtask-ghost {
+  position: absolute; z-index: 100000; transform: translate(-50%, -50%) rotate(-2deg);
+  max-width: 220px; padding: 10px 14px; border-radius: 12px;
+  background: var(--card); color: var(--ink); border: 1px solid var(--accent);
+  box-shadow: var(--shadow-lg), 0 0 18px color-mix(in srgb, var(--accent) 35%, transparent);
+  font-weight: 600; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* Hovering a dragged task over another: first a hint, then "drop to make subtask" */
+.card.child-pending { outline: 2px dashed color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 6px; }
+.card.child-target {
+  outline: 2px solid var(--accent); outline-offset: 6px;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 18%, transparent), 0 0 34px color-mix(in srgb, var(--accent) 45%, transparent), var(--shadow);
+}
+.card.child-target::after {
+  content: "Drop to make subtask"; position: absolute; left: 50%; top: 100%; transform: translate(-50%, 14px);
+  padding: 4px 10px; border-radius: 999px; white-space: nowrap; pointer-events: none;
+  font: 600 12px/1.3 var(--font); color: #fff; background: var(--accent);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 40%, transparent);
+  animation: fade-in .15s var(--ease);
+}
+
+/* Subtask notes glide out of and back into their parent */
+#world.gliding .card:not(.dragging) { transition: left .38s var(--ease), top .38s var(--ease), opacity .3s, scale .38s var(--ease); }
+.card.folding { opacity: 0; scale: .6; pointer-events: none; }
+
+/* Line ends where a link slips behind a card, coloured like the card it leads to */
+#link-layer .link-ends { fill: none; stroke-width: 2.6; stroke-linecap: round; vector-effect: non-scaling-stroke; opacity: .95; }
+
+/* The + handle slides along the card's edge with the pointer */
+#link-handle { transition: scale .2s var(--spring), opacity .15s; }
+#link-handle:hover { transform: none; scale: 1.12; }
+
+/* Editor: parent link and the list / notes switch */
+.editor-parent {
+  justify-self: start; align-self: start; margin: -4px 0 6px; padding: 3px 10px; min-height: 0;
+  border-radius: 999px; border: 1px solid var(--line); background: var(--field);
+  color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.editor-parent:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.editor-parent[hidden] { display: none; }
+.subtask-view-switch { display: inline-flex; margin-left: auto; padding: 2px; border-radius: 9px; background: var(--field); border: 1px solid var(--line); }
+.subtask-view-switch[hidden] { display: none; }
+.subtask-view-switch button { min-height: 0; padding: 3px 9px; border-radius: 7px; font-size: 12px; font-weight: 600; background: transparent; color: var(--muted); border: 0; }
+.subtask-view-switch button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
+#f-checklist .subtask { grid-template-columns: 20px 24px minmax(0, 1fr) auto 30px; }
+.subtask-open {
+  min-height: 28px; padding: 0 6px; border-radius: 6px; background: transparent; border: 0;
+  color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap;
+  opacity: 0; transition: opacity .12s;
+}
+.subtask:hover .subtask-open, .subtask:focus-within .subtask-open, .subtask-open:not(:empty):is([title*="its own"]) { opacity: 1; }
+.subtask-open:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+@media (hover: none) { .subtask-open { opacity: 1; } }

@@ -16,7 +16,7 @@ export const COLOR_BY_KEY = Object.fromEntries(COLORS.map((c) => [c.key, c]));
 export const AUTO = "auto";
 
 /** Kinds of element that can sit on a canvas. */
-export const KINDS = ["task", "image", "file", "canvas", "label", "timer"];
+export const KINDS = ["task", "image", "file", "canvas", "label", "timer", "counter"];
 
 export const isTask = (card) => card?.kind === "task" && card.taskMode !== false;
 export const NOTE_STYLES = {

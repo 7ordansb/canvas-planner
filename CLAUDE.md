@@ -13,8 +13,11 @@ The owner runs it as a **portable app with no installer** on a locked-down work 
 | Path | What |
 |---|---|
 | `src/js/main.js` | Core: camera (pan/zoom), card rendering, side panel, keyboard, and the `app` API that feature modules plug into. Also at `window.canvasPlanner` for devtools. |
-| `src/js/store.js` | Board data + persistence. Board = `{version, tasks[], deleted{id: isoTime}}`. `deleted` holds tombstones for sync. |
-| `src/js/checklist.js` | Subtasks editor in the side panel: wrapping rows, drag-to-reorder by the grip, Enter/Backspace/Alt+arrow keys. `setSubtaskDone` is shared with the canvas cards. |
+| `src/js/store.js` | Board data + persistence. Board = `{version, tasks[], links[], deleted{id: isoTime}, automations[], tally{}, fired{}}`. `deleted` holds tombstones for sync. `update(id, patch, {quiet})` fires `trigger` events (task completed, subtask ticked) unless quiet; `add` fires task-created. **Subtasks** are tasks with `parentId` + `subOrder`; the parent's `subtaskView` is `"list"` (folded into its card) or `"nodes"` (own cards, auto-linked). A parent is done exactly when all its subtasks are (`derive`). Old `checklist` arrays and `parent` links are converted in `normalizeSubtasks`. |
+| `src/js/repeat.js` | Repeating tasks (`task.repeat = {every, n}`): next due date, counting a completion, coming back unticked on the next due day. |
+| `src/js/triggers.js` | Pure logic for triggers, automations and counters: `EVENTS`, `ACTIONS`, `matches`, `counterStats`. Counter counts are `board.tally` entries (merged as a union by sync). |
+| `src/js/automations.js` | The rules engine (listens to store `trigger` events, scans for overdue/due today/timer finished every 5 s), the Automations window (lightning button) and the counter settings in the editor. |
+| `src/js/checklist.js` | Subtasks editor in the side panel: wrapping rows, drag-to-reorder by the grip, Enter/Backspace/Alt+arrow keys, › opens a subtask. Rows are real tasks (see store.js subtasks). |
 | `src/css/design.css` | The design layer, loaded last: colour tokens for light/dark (follows the system unless set in Settings), glass surfaces, cards, focus editor, toolbar, dashboard, settings. Change the look here first. |
 | `src/js/title-fit.js` | Zoom-aware titles: measures how much each card's title can grow and still fit; CSS applies `min(--title-max, --zinv)` below 75% zoom. |
 | `src/js/growth.js` | The growth formula. Tweak the `GROWTH` constants to change how fast cards grow. |
@@ -44,7 +47,7 @@ Feature modules load at the end of `start()` in main.js with `import()`. If one 
 
 ## Dev commands
 - `npm install` (just the Tauri CLI), then `npx tauri dev` to run, or `npx tauri build` to build. Needs Rust.
-- Pure logic tests: `node tests/sync-merge.test.mjs`, `node tests/import-parse.test.mjs`.
+- Pure logic tests: `node tests/sync-merge.test.mjs`, `node tests/import-parse.test.mjs`, `node tests/triggers.test.mjs`.
 
 ## Conventions
 - Keep it dependency-free on the frontend.

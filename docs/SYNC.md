@@ -84,6 +84,18 @@ Each task is handled on its own:
 Records of deleted tasks and links are kept for 60 days so every computer gets the
 message, then cleaned up.
 
+**Subtasks.** A subtask is a normal task that knows its parent, so it syncs like
+any task. The first time a newer version opens an older board, checklist items
+and "Parent → subtask" links are turned into subtasks, in exactly the same way on
+every computer, so nothing is doubled up.
+
+**Counters, automations and repeating tasks.** Automation rules sync like tasks
+(the newest edit wins). Each count on a counter is saved as its own small entry, so
+counts made on two computers add up rather than replace each other. Time-based
+triggers (a task became overdue, a timer finished) are marked once they've gone
+off, so they don't fire again on the other computer. **Update the app on every
+computer** before using counters: an older version doesn't know about them.
+
 ## Links, images and files
 
 **Links** (the lines between cards) sync just like tasks: each link is handled

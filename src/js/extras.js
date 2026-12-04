@@ -130,7 +130,8 @@ export async function init(app) {
   let matches = [];
   let cursor = -1;
 
-  const searchBtn = el("button", { id: "btn-extras-search", class: "extras-tool", title: `Search (${MOD}+F or /)`, text: "Search" });
+  const searchBtn = el("button", { id: "btn-extras-search", class: "extras-tool icon-tool", title: `Search (${MOD}+F or /)`, "aria-label": "Search" });
+  searchBtn.innerHTML = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="m10.5 10.5 3.2 3.2"/></g></svg>`;
   const input = el("input", { type: "search", class: "extras-search-input", placeholder: "Search tasks…", "aria-label": "Search tasks", spellcheck: "false" });
   const count = el("span", { class: "extras-search-count", "aria-live": "polite" });
   const closeBtn = el("button", { class: "extras-search-close", title: "Close search (Esc)", "aria-label": "Close search", text: "×" });
