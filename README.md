@@ -13,9 +13,10 @@ It runs on Windows and macOS **without installing anything**.
 
 ## Using it
 - Start on the **Dashboard** to create or open a canvas and see task totals, overdue tasks, and upcoming due dates. Use **Cover** on a canvas tile to set, replace, or remove its image. Boards created before the dashboard appear under **Original canvas**.
-- **Double-click** empty space to add a note. **Drag** cards to move them. Drag empty space or scroll to move around. Pinch or Ctrl+scroll to zoom.
+- **Double-click** empty space to add a note. **Drag** cards to move them, and drag empty space to move around. **Scroll** (or pinch) zooms in and out around the mouse pointer: zoom out, point at where you want to go, and zoom back in. When you're zoomed out, note titles grow so they stay readable, as long as they fit on the card.
 - Type directly on a new note or double-click an existing one to edit it. Press **Tab** to switch between its title and notes. In the editor, use **Expand** for more writing space and **Links and files** to add attachments. Turn on **Task mode** to enable completion, automatic growth, and scheduling. Use **Today** or **Tomorrow** to set a due date quickly.
-- In task mode, use **Checklist** to add, edit, tick off, reorder, or delete subtasks. The card shows progress as completed/total. Checking the final subtask completes the task, and unchecking a subtask reopens it.
+- In task mode, use **Subtasks** in the editor to break a task down. Type a subtask and press **Enter** to add the next one; long subtasks wrap onto several lines. Drag the **⠿** grip to reorder (or press **Alt + ↑/↓**), and hover a row to delete it. Pasting a list adds one subtask per line.
+- On the canvas, a task with subtasks shows a progress bar such as **1/4**. Click it to open the list right on the card and tick subtasks off there; click again to close it. Ticking the last subtask completes the task, and unticking one reopens it.
 - Change **Note style** on a card or choose the default in Settings. Use **Document** to write and scroll through long text on the canvas, or choose **Import document…** in the add menu to read a plain-text or Markdown file there.
 - Choose **Timer** from the add menu. Set a label and pick a stopwatch, a countdown in seconds, or a counter that changes by one every second.
 - Set a card’s colour in the side panel or right-click menu. When a canvas uses multiple colours, use the toolbar to show or hide them.

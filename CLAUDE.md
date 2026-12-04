@@ -14,6 +14,8 @@ The owner runs it as a **portable app with no installer** on a locked-down work 
 |---|---|
 | `src/js/main.js` | Core: camera (pan/zoom), card rendering, side panel, keyboard, and the `app` API that feature modules plug into. Also at `window.canvasPlanner` for devtools. |
 | `src/js/store.js` | Board data + persistence. Board = `{version, tasks[], deleted{id: isoTime}}`. `deleted` holds tombstones for sync. |
+| `src/js/checklist.js` | Subtasks editor in the side panel: wrapping rows, drag-to-reorder by the grip, Enter/Backspace/Alt+arrow keys. `setSubtaskDone` is shared with the canvas cards. |
+| `src/js/title-fit.js` | Zoom-aware titles: measures how much each card's title can grow and still fit; CSS applies `min(--title-max, --zinv)` below 75% zoom. |
 | `src/js/growth.js` | The growth formula. Tweak the `GROWTH` constants to change how fast cards grow. |
 | `src/js/sync.js`, `sync-merge.js` | GitHub sync (REST contents API via webview `fetch`), with a task-level merge by `updatedAt` plus tombstones. See `docs/SYNC.md`. |
 | `src/js/importer.js`, `import-parse.js` | Import: paste, CSV, and Microsoft To Do (Graph, device-code sign-in via the Tauri HTTP plugin). See `docs/IMPORT.md`. |

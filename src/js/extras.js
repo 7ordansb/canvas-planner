@@ -259,8 +259,8 @@ export async function init(app) {
     const k = (...keys) => keys.map((x) => `<kbd>${esc(x)}</kbd>`).join(" + ");
     const groups = [
       ["Canvas", [
-        ["Pan", "Drag empty space, or scroll"],
-        ["Zoom", isMac ? "Pinch, or ⌘ + scroll" : "Ctrl + scroll, or pinch"],
+        ["Move around", "Drag empty space"],
+        ["Zoom (around the pointer)", "Scroll, or pinch"],
         ["Zoom in / out", `${k("+")} / ${k("−")}`],
         ["Reset zoom to 100%", k("0")],
         ["Zoom to fit all cards", k("F")],

@@ -23,7 +23,8 @@ import { COLORS, COLOR_BY_KEY, AUTO, NOTE_STYLES, isTask, noteStyle, webLink } f
 import { showMenu, closeMenu, isMenuOpen } from "./menus.js";
 import * as links from "./links.js";
 import { renderDashboard } from "./dashboard.js";
-import { initChecklist } from "./checklist.js";
+import { initChecklist, setSubtaskDone } from "./checklist.js";
+import { fitTitle, refitAll, BOOST_BELOW_ZOOM } from "./title-fit.js";
 import { attachments, imageUrl, storeFile, pickFile, formatSize } from "./attachments.js";
 import { TIMER_MODES, MAX_TIMER_LIMIT, normalizeTimer, timerReading, timerText, changeTimer } from "./timer.js";
 
@@ -111,6 +112,7 @@ function applyCamera() {
   if (previousZoom !== cam.z) {
     previousZoom = cam.z;
     canvas.classList.toggle("hide-link-labels", cam.z < .8);
+    canvas.classList.toggle("zoomed-out", cam.z < BOOST_BELOW_ZOOM);
     for (const el of els.values()) setCardDetail(el);
   }
   world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`;
@@ -433,10 +435,72 @@ function createCardEl(task) {
     default:
       el.innerHTML = `<button class="check" title="Mark complete"></button>
         <div class="note-content"><div class="title"></div><div class="notes"></div></div>
-        <div class="meta"></div><div class="checklist-count" hidden></div><div class="badges"></div>
+        <div class="card-subtasks" hidden>
+          <button type="button" class="subtask-toggle" aria-expanded="false">
+            <span class="subtask-chevron" aria-hidden="true"></span>
+            <span class="subtask-bar" aria-hidden="true"><span></span></span>
+            <span class="checklist-count"></span>
+          </button>
+          <ul class="card-subtask-list"></ul>
+        </div>
+        <div class="meta"></div><div class="badges"></div>
         <span class="resize-grip" title="Drag to resize"></span>`;
   }
   return el;
+}
+
+// Subtasks on the card: a progress bar that opens into the list. Open/closed is remembered per device.
+const openSubtasks = new Set(JSON.parse(localStorage.getItem("openSubtasks") || "[]"));
+function toggleCardSubtasks(id) {
+  const el = els.get(id);
+  const before = el?.offsetHeight || 0;
+  if (openSubtasks.has(id)) openSubtasks.delete(id); else openSubtasks.add(id);
+  localStorage.setItem("openSubtasks", JSON.stringify([...openSubtasks].filter((x) => store.get(x))));
+  render();
+  // Cards are centred on their position, so keep the top edge still: the list opens downwards.
+  const task = store.get(id);
+  const change = (el?.offsetHeight || 0) - before;
+  if (task && change) {
+    store.update(id, { y: task.y + change / 2 });
+    render();
+  }
+}
+
+function renderCardSubtasks(el, task, show) {
+  const box = el.querySelector(".card-subtasks");
+  box.hidden = !show;
+  if (!show) return;
+  const items = task.checklist;
+  const done = items.filter((item) => item.done).length;
+  const open = openSubtasks.has(task.id);
+  const toggle = box.querySelector(".subtask-toggle");
+  el.classList.toggle("subtasks-open", open);
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.title = open ? "Hide subtasks" : "Show subtasks";
+  toggle.setAttribute("aria-label", `${done} of ${items.length} subtasks done. ${open ? "Hide" : "Show"} subtasks`);
+  toggle.style.setProperty("--fraction", `${done * 100 / items.length}%`);
+  toggle.classList.toggle("all-done", done === items.length);
+  setText(box.querySelector(".checklist-count"), `${done}/${items.length}`);
+  const list = box.querySelector(".card-subtask-list");
+  const signature = open ? JSON.stringify(items) : "";
+  if (list.dataset.signature === signature) return;
+  list.dataset.signature = signature;
+  list.replaceChildren(...(open ? items : []).map((item) => {
+    const li = document.createElement("li");
+    li.classList.toggle("done", item.done);
+    const tick = document.createElement("button");
+    tick.type = "button";
+    tick.className = "card-subtask-check";
+    tick.dataset.subtask = item.id;
+    tick.setAttribute("role", "checkbox");
+    tick.setAttribute("aria-checked", String(item.done));
+    tick.title = item.done ? "Mark as not done" : "Mark as done";
+    const label = document.createElement("span");
+    label.textContent = item.title || "Untitled subtask";
+    tick.setAttribute("aria-label", label.textContent);
+    li.append(tick, label);
+    return li;
+  }));
 }
 
 function badge(container, text, cls = "") {
@@ -594,15 +658,7 @@ function renderCard(task, el, i, t) {
     check.hidden = !active || hasChecklist;
     setText(check, task.completedAt ? "✓" : "");
     check.title = task.completedAt ? "Mark not done" : "Mark complete";
-    const count = el.querySelector(".checklist-count");
-    count.hidden = !hasChecklist;
-    if (hasChecklist) {
-      const checked = task.checklist.filter((item) => item.done).length;
-      const total = task.checklist.length;
-      setText(count, `${checked}/${total}`);
-      count.setAttribute("aria-label", `${checked} of ${total} subtasks complete`);
-      count.style.setProperty("--fraction", `${checked * 100 / total}%`);
-    }
+    renderCardSubtasks(el, task, hasChecklist);
     const body = el.querySelector(".notes");
     if (el.dataset.noteStyle === "document" && task.notes) {
       body.tabIndex = 0;
@@ -700,6 +756,7 @@ function render() {
       cardResize.observe(el);
     }
     renderCard(task, el, i, t);
+    if (task.kind === "task") fitTitle(el);
     setCardDetail(el);
   });
   for (const [id, el] of els) {
@@ -836,10 +893,9 @@ function updatePanel() {
     styleInput.value = noteStyle(task.noteStyle);
     const total = task.checklist?.length || 0;
     const done = task.checklist?.filter((item) => item.done).length || 0;
-    setText(checklistProgress, total ? `${done}/${total}` : "");
+    setText(checklistProgress, total ? `${done} of ${total} done` : "");
     checklistMeter.hidden = !total;
-    checklistMeter.max = Math.max(1, total);
-    checklistMeter.value = done;
+    checklistMeter.style.setProperty("--fraction", `${total ? done * 100 / total : 0}%`);
   }
   if (task.kind === "timer") {
     const { mode, limit } = task.timer;
@@ -1169,7 +1225,7 @@ function toggleComplete(id) {
   if (!isTask(t)) return;
   if (t.checklist?.length) {
     select(id);
-    $("#f-checklist input")?.focus();
+    $("#f-checklist-item")?.focus();
     return;
   }
   store.update(id, { completedAt: t.completedAt ? null : new Date().toISOString() });
@@ -1510,7 +1566,7 @@ canvas.addEventListener("pointerdown", (e) => {
     canvas.setPointerCapture(e.pointerId);
     return;
   }
-  if (e.target.closest(".check, .timer-controls, .link-chip, .link-hit")) return; // handled on click
+  if (e.target.closest(".check, .timer-controls, .link-chip, .link-hit, .subtask-toggle, .card-subtask-check")) return; // handled on click
   if (e.target.closest("[contenteditable]")) return; // placing the caret while editing
   if (e.button === 0 && e.target.closest('[data-note-style="document"] .notes')) return; // reading and text selection
   if (e.target === handle && handleFor && e.button === 0) {
@@ -1675,6 +1731,14 @@ canvas.addEventListener("click", (e) => {
   }
   const check = hit?.closest(".check");
   if (check && e.target.closest(".check") === check) return toggleComplete(check.closest(".card").dataset.id);
+  const subtaskToggle = hit?.closest(".subtask-toggle");
+  if (subtaskToggle && e.target.closest(".subtask-toggle") === subtaskToggle) return toggleCardSubtasks(subtaskToggle.closest(".card").dataset.id);
+  const subtaskTick = hit?.closest(".card-subtask-check");
+  if (subtaskTick && e.target.closest(".card-subtask-check") === subtaskTick) {
+    const id = subtaskTick.closest(".card").dataset.id;
+    if (setSubtaskDone(store, id, subtaskTick.dataset.subtask, subtaskTick.getAttribute("aria-checked") !== "true")) render();
+    return;
+  }
   const linkEl = hit?.closest(".link-chip, .link-hit");
   if (linkEl) links.showLinkMenu(linkEl.dataset.link, e.clientX + 8, e.clientY + 8);
 });
@@ -1682,7 +1746,7 @@ canvas.addEventListener("click", (e) => {
 canvas.addEventListener("dblclick", (e) => {
   if (suppressCanvasClick) return;
   const hit = document.elementFromPoint(e.clientX, e.clientY);
-  if (hit?.closest('.check, .timer-controls, #link-handle, .link-chip, .link-hit, .resize-grip, [contenteditable], [data-note-style="document"] .notes')) return;
+  if (hit?.closest('.check, .subtask-toggle, .card-subtasks, .timer-controls, #link-handle, .link-chip, .link-hit, .resize-grip, [contenteditable], [data-note-style="document"] .notes')) return;
   const cardEl = hit?.closest(".card");
   if (cardEl) {
     const t = store.get(cardEl.dataset.id);
@@ -1719,7 +1783,9 @@ attachments.onChanged(() => {
   render();
 });
 
-// ---------- Wheel / trackpad: pan and zoom ----------
+// ---------- Wheel / trackpad: zoom only ----------
+// Scrolling always zooms around the pointer; moving around is done by dragging empty space.
+// The idea: zoom out, find the spot, zoom back in where the mouse is.
 let gestureActive = false;
 let gestureStartZ = 1;
 
@@ -1727,19 +1793,14 @@ canvas.addEventListener("wheel", (e) => {
   if (!e.ctrlKey && !e.metaKey && e.target.closest('[data-note-style="document"]:not(.distant) .notes')) return;
   e.preventDefault();
   closeMenu();
-  if (e.ctrlKey || e.metaKey) {
-    // Trackpad pinch (and Ctrl+wheel on Windows) arrives as ctrl+wheel.
-    if (gestureActive) return;
-    const d = Math.max(-20, Math.min(20, e.deltaY));
-    zoomAt(e.clientX, e.clientY, cam.z * Math.exp(-d * 0.01));
-  } else {
-    let dx = e.deltaX, dy = e.deltaY;
-    if (e.shiftKey && !dx) { dx = dy; dy = 0; }
-    cam.x -= dx;
-    cam.y -= dy;
-    hideHandle();
-    applyCamera();
-  }
+  if (gestureActive) return;
+  // Lines/pages → pixels, then use whichever axis moved most (Shift+wheel arrives as deltaX).
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+  const delta = (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * unit;
+  // Pinch (ctrl+wheel) sends small deltas, so it gets a higher rate.
+  const rate = e.ctrlKey || e.metaKey ? 0.01 : 0.0035;
+  const d = Math.max(-60, Math.min(60, delta));
+  zoomAt(e.clientX, e.clientY, cam.z * Math.exp(-d * rate));
 }, { passive: false });
 
 // Safari/WebKit (macOS) may send pinch as gesture events instead.
@@ -1958,6 +2019,7 @@ async function start() {
   openDashboard();
 
   setInterval(render, 60 * 1000); // let cards keep growing while the app is open
+  document.fonts?.ready.then(() => refitAll(els.values())); // titles were measured before the fonts arrived
   setInterval(() => {
     const time = now();
     for (const [id, el] of liveTimers) {

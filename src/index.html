@@ -55,68 +55,73 @@
         <span>Title</span>
         <textarea id="f-title" rows="2" placeholder="What needs doing?"></textarea>
       </label>
-      <label class="editor-mode note-only">
-        <span><strong>Task mode</strong><small>Add a due date and checklist</small></span>
-        <input id="f-task-mode" type="checkbox" aria-label="Task mode" />
-      </label>
-      <section class="editor-section timer-only" aria-labelledby="editor-timer">
-        <h3 id="editor-timer">Timer settings</h3>
-        <label class="field"><span>Timer mode</span><select id="f-timer-mode"></select></label>
-        <label class="field" id="f-timer-limit-field">
-          <span id="f-timer-limit-label">Duration in seconds</span>
-          <input id="f-timer-limit" type="number" min="1" step="1" />
+      <div class="editor-main">
+        <section class="editor-section task-only editor-checklist" aria-labelledby="editor-subtasks">
+          <div class="editor-section-heading">
+            <h3 id="editor-subtasks">Subtasks</h3><strong id="f-checklist-progress"></strong>
+          </div>
+          <div id="editor-checklist-meter" class="subtask-meter" aria-hidden="true" hidden><span></span></div>
+          <ol id="f-checklist" aria-label="Subtasks"></ol>
+          <form id="f-checklist-form" class="subtask-add">
+            <span class="subtask-add-icon" aria-hidden="true">+</span>
+            <input id="f-checklist-item" type="text" placeholder="Add a subtask, then press Enter" aria-label="New subtask" autocomplete="off" />
+          </form>
+          <p class="subtask-tip">Drag <span aria-hidden="true">⠿</span> to reorder. Enter adds the next one.</p>
+        </section>
+        <section class="editor-section note-only" aria-labelledby="editor-notes">
+          <div class="editor-section-heading">
+            <h3 id="editor-notes"><label for="f-notes">Notes</label></h3>
+            <button id="btn-expand-notes" class="ghost small" type="button">Expand</button>
+          </div>
+          <textarea id="f-notes" rows="6" placeholder="Write your notes…"></textarea>
+        </section>
+      </div>
+      <div class="editor-side">
+        <label class="editor-mode note-only">
+          <span><strong>Task mode</strong><small>Due date, subtasks and growth</small></span>
+          <input id="f-task-mode" type="checkbox" aria-label="Task mode" />
         </label>
-      </section>
-      <section class="editor-section task-only" aria-labelledby="editor-schedule">
-        <h3 id="editor-schedule">Schedule</h3>
-        <div class="field">
-          <label for="f-due">Due date</label>
-          <input type="date" id="f-due" />
-        </div>
-        <div class="row editor-date-actions">
-          <button type="button" data-due-offset="0" class="ghost small">Today</button>
-          <button type="button" data-due-offset="1" class="ghost small">Tomorrow</button>
-          <button id="btn-clear-due" class="ghost small" type="button">Clear</button>
-        </div>
-      </section>
-      <section class="editor-section task-only" aria-label="Task checklist">
-        <div class="editor-section-heading">
-          <h3>Checklist</h3><strong id="f-checklist-progress"></strong>
-        </div>
-        <progress id="editor-checklist-meter" aria-label="Checklist completion" hidden></progress>
-        <ol id="f-checklist"></ol>
-        <form id="f-checklist-form" class="row">
-          <input id="f-checklist-item" type="text" placeholder="Add a subtask" aria-label="New subtask" required />
-          <button type="submit" class="primary">Add</button>
-        </form>
-      </section>
-      <section class="editor-section note-only" aria-labelledby="editor-notes">
-        <div class="editor-section-heading">
-          <h3 id="editor-notes"><label for="f-notes">Notes</label></h3>
-          <button id="btn-expand-notes" class="ghost small" type="button">Expand</button>
-        </div>
-        <textarea id="f-notes" rows="6" placeholder="Write your notes…"></textarea>
-      </section>
-      <section class="editor-section note-only" aria-label="Note attachments">
-        <h3>Links and files</h3>
-        <form id="f-link-form" class="row">
-          <input id="f-link-url" type="text" inputmode="url" placeholder="Paste a web link" aria-label="Web link" required />
-          <button type="submit" class="ghost">Add link</button>
-        </form>
-        <button id="btn-attach-file" class="ghost small" type="button">Attach a file…</button>
-        <ul id="f-attachments"></ul>
-      </section>
-      <section class="editor-section editor-appearance" aria-labelledby="editor-appearance">
-        <h3 id="editor-appearance">Appearance</h3>
-        <label class="field note-only">
-          <span>Note style</span>
-          <select id="f-note-style"></select>
-        </label>
-        <div class="field" id="f-color-field">
-          <span>Colour</span>
-          <div id="f-colors" class="swatches"></div>
-        </div>
-      </section>
+        <section class="editor-section timer-only" aria-labelledby="editor-timer">
+          <h3 id="editor-timer">Timer settings</h3>
+          <label class="field"><span>Timer mode</span><select id="f-timer-mode"></select></label>
+          <label class="field" id="f-timer-limit-field">
+            <span id="f-timer-limit-label">Duration in seconds</span>
+            <input id="f-timer-limit" type="number" min="1" step="1" />
+          </label>
+        </section>
+        <section class="editor-section task-only" aria-labelledby="editor-schedule">
+          <h3 id="editor-schedule">Schedule</h3>
+          <div class="field">
+            <label for="f-due">Due date</label>
+            <input type="date" id="f-due" />
+          </div>
+          <div class="row editor-date-actions">
+            <button type="button" data-due-offset="0" class="ghost small">Today</button>
+            <button type="button" data-due-offset="1" class="ghost small">Tomorrow</button>
+            <button id="btn-clear-due" class="ghost small" type="button">Clear</button>
+          </div>
+        </section>
+        <section class="editor-section note-only" aria-label="Note attachments">
+          <h3>Links and files</h3>
+          <form id="f-link-form" class="row">
+            <input id="f-link-url" type="text" inputmode="url" placeholder="Paste a web link" aria-label="Web link" required />
+            <button type="submit" class="ghost">Add link</button>
+          </form>
+          <button id="btn-attach-file" class="ghost small" type="button">Attach a file…</button>
+          <ul id="f-attachments"></ul>
+        </section>
+        <section class="editor-section editor-appearance" aria-labelledby="editor-appearance">
+          <h3 id="editor-appearance">Appearance</h3>
+          <label class="field note-only">
+            <span>Note style</span>
+            <select id="f-note-style"></select>
+          </label>
+          <div class="field" id="f-color-field">
+            <span>Colour</span>
+            <div id="f-colors" class="swatches"></div>
+          </div>
+        </section>
+      </div>
     </div>
     <footer class="editor-footer">
       <p id="f-info"></p>

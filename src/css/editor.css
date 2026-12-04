@@ -4,7 +4,8 @@
   top: calc(var(--toolbar-bottom, 98px) + 12px);
   right: 12px;
   bottom: 12px;
-  width: clamp(342px, 36vw, 460px);
+  width: clamp(342px, 66vw, 920px);
+  container: editor / inline-size;
   max-width: calc(100% - 24px);
   box-sizing: border-box;
   display: grid;
@@ -54,12 +55,36 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 16px 18px 22px;
+  padding: 16px 22px 24px;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 .editor-scroll > * { flex: 0 0 auto; min-width: 0; }
+.editor-main, .editor-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+#panel:not([data-kind="task"]) .editor-main { display: none; }
+
+/* Wide editor: writing on the left, settings on the right. */
+@container editor (min-width: 640px) {
+  .editor-scroll {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(230px, 1fr);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    column-gap: 28px;
+    row-gap: 16px;
+  }
+  .editor-title { grid-column: 1 / -1; }
+  .editor-main { grid-column: 1; }
+  .editor-side { grid-column: 2; padding-left: 26px; border-left: 1px solid var(--line); }
+  .editor-side > .editor-section:first-child, .editor-side > .editor-mode + .editor-section { border-top: 0; padding-top: 0; }
+  .editor-main > .editor-section:first-child { border-top: 0; padding-top: 0; }
+  #panel #f-notes { min-height: 200px; }
+  #panel:not([data-task-mode="true"]) .editor-main { grid-row: 2; }
+  /* Labels, timers, images, files and sub-canvases only have settings: keep one column. */
+  #panel:not([data-kind="task"]) .editor-scroll { display: flex; }
+  #panel:not([data-kind="task"]) .editor-side { padding-left: 0; border-left: 0; }
+}
 .editor-title > span, .editor-section .field > :is(span, label) { color: var(--muted); font-size: 12px; font-weight: 600; }
 #panel :is(textarea, select, input:not([type="checkbox"])) {
   min-width: 0;
@@ -104,30 +129,102 @@
 .editor-date-actions button, .editor-section-heading button { min-height: 29px; }
 .editor-appearance .swatches { gap: 10px; padding: 2px 2px 3px; }
 
-#editor-checklist-meter { display: block; width: 100%; height: 8px; accent-color: var(--accent); }
-#editor-checklist-meter[hidden], #panel:not([data-kind="task"]) .editor-mode { display: none; }
-#f-checklist-progress { color: var(--accent); font-variant-numeric: tabular-nums; }
-#f-checklist li {
+#f-checklist-progress { color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.subtask-meter { height: 6px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--ink) 10%, var(--surface)); }
+.subtask-meter[hidden] { display: none; }
+.subtask-meter > span {
+  display: block; height: 100%; width: var(--fraction, 0%);
+  border-radius: inherit; background: #4f9a5c; transition: width .25s ease-out;
+}
+#panel:not([data-kind="task"]) .editor-mode { display: none; }
+
+/* Subtask rows */
+#f-checklist { display: flex; flex-direction: column; gap: 2px; list-style: none; padding: 0; margin: 0; }
+#f-checklist:empty { display: none; }
+.subtask {
+  position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) repeat(3, 27px);
-  align-items: center;
-  gap: 4px;
+  grid-template-columns: 20px 24px minmax(0, 1fr) 30px;
+  align-items: start;
+  gap: 6px;
+  padding: 5px 4px 5px 2px;
+  border-radius: 7px;
+  background: var(--surface);
 }
-#f-checklist input[type="checkbox"] {
-  width: 21px; height: 21px;
-  margin: 0 4px 0 0;
-  border-radius: 4px;
+.subtask:hover, .subtask:focus-within { background: color-mix(in srgb, var(--ink) 5%, var(--surface)); }
+.subtask-grip {
+  align-self: stretch;
+  display: grid; place-items: center;
+  padding: 0; min-height: 28px;
+  color: var(--muted); background: transparent;
+  font-size: 15px; line-height: 1;
+  cursor: grab; touch-action: none;
+  opacity: 0; transition: opacity .12s;
 }
-#f-checklist input[type="checkbox"]::before {
-  content: "✓";
-  width: auto; height: auto;
-  transform: none; background: transparent;
-  color: white; opacity: 0;
+.subtask:hover .subtask-grip, .subtask-grip:focus-visible, .subtask.dragging .subtask-grip { opacity: 1; }
+.subtask-grip:hover { background: transparent; color: var(--ink); }
+#f-checklist .subtask-check {
+  appearance: none; -webkit-appearance: none;
+  width: 22px; height: 22px; margin: 3px 0 0;
+  border: 2px solid color-mix(in srgb, var(--ink) 40%, var(--surface));
+  border-radius: 50%;
+  display: grid; place-items: center;
+  cursor: pointer; background: transparent;
+  transition: background .15s, border-color .15s;
 }
-#f-checklist input[type="checkbox"]:checked::before { opacity: 1; }
-#f-checklist button { padding: 0; min-height: 30px; font-size: 15px; }
-#f-checklist button[data-action="delete"]:hover { color: var(--danger); }
-#f-checklist-form button, #f-link-form button { min-height: 35px; padding-inline: 12px; }
+#f-checklist .subtask-check::after {
+  content: ""; width: 6px; height: 11px; margin-top: -2px;
+  border: solid #fff; border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg) scale(0); transition: transform .15s ease-out;
+}
+#f-checklist .subtask-check:checked { background: #4f9a5c; border-color: #4f9a5c; }
+#f-checklist .subtask-check:checked::after { transform: rotate(45deg) scale(1); }
+#f-checklist .subtask-check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#panel textarea.subtask-text {
+  display: block;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  font: inherit; font-size: 15px; line-height: 1.4;
+  color: var(--ink);
+  resize: none; overflow: hidden;
+  min-height: 0; height: auto;
+}
+#panel textarea.subtask-text:hover { border-color: var(--line); }
+#panel textarea.subtask-text:focus { border-color: var(--accent); background: var(--surface); outline: none; }
+#panel .subtask.checked textarea.subtask-text { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.subtask-delete {
+  padding: 0; min-height: 28px; font-size: 18px; line-height: 1;
+  color: var(--muted); background: transparent;
+  opacity: 0; transition: opacity .12s;
+}
+.subtask:hover .subtask-delete, .subtask:focus-within .subtask-delete { opacity: 1; }
+.subtask-delete:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+@media (hover: none) { .subtask-grip, .subtask-delete { opacity: 1; } }
+
+/* Dragging a subtask: it lifts and the others slide out of the way. */
+#f-checklist.sorting .subtask:not(.dragging) { transition: transform .16s ease-out; }
+.subtask.dragging {
+  z-index: 2;
+  background: var(--surface);
+  box-shadow: 0 8px 22px #0003, 0 0 0 1px var(--line);
+  cursor: grabbing;
+}
+.subtask.dragging .subtask-grip { cursor: grabbing; }
+body.sorting-subtasks, body.sorting-subtasks * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+
+.subtask-add {
+  display: grid; grid-template-columns: 20px 24px minmax(0, 1fr); gap: 6px; align-items: center;
+  padding: 3px 4px 3px 2px; margin: 0;
+}
+.subtask-add-icon { grid-column: 2; display: grid; place-items: center; width: 22px; height: 22px; color: var(--muted); font-size: 20px; line-height: 1; }
+#panel #f-checklist-item { border-color: transparent; background: transparent; padding: 6px 6px; font-size: 15px; }
+#panel #f-checklist-item:hover { border-color: var(--line); }
+#panel #f-checklist-item:focus { border-color: var(--accent); background: var(--surface); outline: none; }
+.subtask-tip { margin: 0; color: var(--muted); font-size: 12px; }
+#f-checklist:empty ~ .subtask-tip { display: none; }
+#f-link-form button { min-height: 35px; padding-inline: 12px; }
 
 .editor-footer {
   padding: 10px 18px 12px;
@@ -143,3 +240,4 @@
 @media (max-width: 760px) {
   .editor-scroll, .editor-header, .editor-footer { padding-inline: 13px; }
 }
+#f-checklist .subtask-check::before { display: none; }
