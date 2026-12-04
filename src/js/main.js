@@ -60,6 +60,7 @@ const checklistMeter = $("#editor-checklist-meter");
 const editorStatus = $("#editor-status");
 const editorHeading = $("#editor-heading");
 const editorScroll = panel.querySelector(".editor-scroll");
+const panelScrim = $("#panel-scrim");
 const clearDueButton = $("#btn-clear-due");
 
 for (const [select, options] of [[styleInput, NOTE_STYLES], [timerMode, TIMER_MODES]]) {
@@ -78,6 +79,7 @@ let currentCanvas = null; // id of the sub-canvas being viewed; null = home
 let selectedId = null;
 let editingId = null; // card being edited inline
 let panelTaskId = null;
+let editorOpen = false; // the centred focus editor for the selected element
 let hideDone = false;
 let hiddenColors = new Set();
 const els = new Map(); // element id -> card element (only those visible on this canvas)
@@ -142,7 +144,7 @@ function zoomAt(sx, sy, z) {
 
 /** Visible area of the canvas (excluding the side panel), in screen px. */
 function viewRect() {
-  const right = panel.hidden ? innerWidth : panel.getBoundingClientRect().left;
+  const right = innerWidth; // the editor is a centred window, so it never hides part of the canvas for good
   const top = Math.min(toolbar.getBoundingClientRect().bottom + 12, innerHeight / 2);
   return { left: 0, top, right, bottom: innerHeight };
 }
@@ -728,6 +730,9 @@ function render() {
     liveTimers.clear();
     hint.hidden = true;
     panel.hidden = true;
+    panelScrim.hidden = true;
+    editorOpen = false;
+    document.body.classList.remove("editor-open");
     renderDashboard(app, dashboard);
     return;
   }
@@ -847,9 +852,27 @@ function colorSwatches(task) {
 function select(id) {
   if (selectedId && selectedId !== id) removeIfEmpty(selectedId);
   if (editingId && editingId !== id) stopEdit({ silent: true });
+  if (id !== selectedId) editorOpen = false;
   selectedId = id;
   if (id) store.bringToFront(id);
   render();
+}
+
+/** Open the focus editor for an element. `focus` is an element in the editor to focus, if any. */
+function openEditor(id, focus = null) {
+  if (!store.get(id)) return;
+  if (editingId) stopEdit({ silent: true });
+  select(id);
+  editorOpen = true;
+  render();
+  requestAnimationFrame(() => (focus || panel.querySelector("#btn-close-editor"))?.focus({ preventScroll: true }));
+}
+
+function closeEditor() {
+  if (!editorOpen) return;
+  editorOpen = false;
+  render();
+  if (selectedId && els.get(selectedId)) els.get(selectedId).focus?.({ preventScroll: true });
 }
 
 function removeIfEmpty(id) {
@@ -873,8 +896,13 @@ function relativeAge(iso) {
 
 function updatePanel() {
   const task = selectedId && store.get(selectedId);
-  panel.hidden = !task;
-  if (!task) { panelTaskId = null; return; }
+  const show = !!task && editorOpen;
+  if (panel.hidden === show) {
+    panel.hidden = !show;
+    panelScrim.hidden = !show;
+    document.body.classList.toggle("editor-open", show);
+  }
+  if (!show) { panelTaskId = null; return; }
   const active = isTask(task);
   panel.dataset.kind = task.kind;
   panel.dataset.taskMode = String(active);
@@ -1040,10 +1068,8 @@ for (const button of panel.querySelectorAll("[data-due-offset]")) {
     render();
   });
 }
-$("#btn-close-editor").addEventListener("click", () => {
-  select(null);
-  $("#btn-new").focus({ preventScroll: true });
-});
+$("#btn-close-editor").addEventListener("click", closeEditor);
+panelScrim.addEventListener("pointerdown", (e) => { e.preventDefault(); closeEditor(); });
 $("#btn-expand-notes").addEventListener("click", () => {
   const note = store.get(selectedId);
   if (note?.kind !== "task") return;
@@ -1224,8 +1250,7 @@ function toggleComplete(id) {
   const t = store.get(id);
   if (!isTask(t)) return;
   if (t.checklist?.length) {
-    select(id);
-    $("#f-checklist-item")?.focus();
+    openEditor(id, $("#f-checklist-item"));
     return;
   }
   store.update(id, { completedAt: t.completedAt ? null : new Date().toISOString() });
@@ -1512,14 +1537,16 @@ canvas.addEventListener("contextmenu", (e) => {
   select(t.id);
   const items = [];
   if (t.kind === "task" || t.kind === "label" || t.kind === "timer") {
-    items.push({ label: "Edit", icon: "✎", onClick: () => startEdit(t.id) });
-    if (t.kind === "task") items.push({ label: "Attach file…", icon: "+", onClick: () => $("#btn-attach-file").click() });
+    items.push({ label: t.kind === "label" ? "Edit text" : "Open", icon: "✎", hint: t.kind === "label" ? "" : "Double-click",
+      onClick: () => t.kind === "label" ? startEdit(t.id) : openEditor(t.id) });
+    if (t.kind === "label") items.push({ label: "Details…", icon: "⋯", onClick: () => openEditor(t.id) });
+    if (t.kind === "task") items.push({ label: "Attach file…", icon: "+", onClick: () => { openEditor(t.id); $("#btn-attach-file").click(); } });
     if (isTask(t)) items.push({ label: t.checklist?.length ? "Open checklist" : t.completedAt ? "Mark not done" : "Mark complete",
       icon: "✓", onClick: () => toggleComplete(t.id) });
-    if (t.kind === "timer") items.push({ label: "Timer settings", icon: "◷", onClick: () => timerMode.focus() });
+    if (t.kind === "timer") items.push({ label: "Timer settings", icon: "◷", onClick: () => openEditor(t.id, timerMode) });
   } else {
     items.push({ label: t.kind === "canvas" ? "Open" : "Open file", icon: "↗", onClick: () => openElement(t.id) });
-    items.push({ label: "Rename", icon: "✎", onClick: () => startEdit(t.id) });
+    items.push({ label: "Details…", icon: "✎", onClick: () => openEditor(t.id, fTitle) });
   }
   if (colorable(t)) {
     items.push({ separator: true }, { header: "Colour" }, { swatches: colorSwatches(t), onPick: (k) => setColor(t.id, k) });
@@ -1751,7 +1778,8 @@ canvas.addEventListener("dblclick", (e) => {
   if (cardEl) {
     const t = store.get(cardEl.dataset.id);
     if (!t) return;
-    if (t.kind === "task" || t.kind === "label" || t.kind === "timer") startEdit(t.id, hit.closest(".notes") ? "notes" : "title");
+    if (t.kind === "label") startEdit(t.id);
+    else if (t.kind === "task" || t.kind === "timer") openEditor(t.id);
     else if (t.kind === "image" || t.kind === "file") openElement(t.id);
     return;
   }
@@ -1816,6 +1844,14 @@ const keyHandlers = []; // feature hooks: (event) => true if handled
 
 addEventListener("keydown", (e) => {
   if (document.querySelector(".modal-backdrop, dialog[open]") || isMenuOpen()) return;
+  if (editorOpen) {
+    // The focus editor is in front: only its own shortcuts apply.
+    if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); closeEditor(); }
+    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && isTask(store.get(selectedId)) && !store.get(selectedId).checklist?.length) {
+      e.preventDefault(); toggleComplete(selectedId);
+    }
+    return;
+  }
   if (e.target.closest?.("button") && (e.key === " " || e.key === "Enter")) return;
   for (const fn of keyHandlers) if (fn(e)) { e.preventDefault(); return; }
   if (dashboardOpen) return;
@@ -1840,7 +1876,9 @@ addEventListener("keydown", (e) => {
       if (selectedId) {
         e.preventDefault();
         const t = store.get(selectedId);
-        if (t?.kind === "canvas") enterCanvas(t.id); else startEdit(selectedId);
+        if (t?.kind === "canvas") enterCanvas(t.id);
+        else if (t?.kind === "label") startEdit(selectedId);
+        else openEditor(selectedId);
       }
       break;
     case " ":

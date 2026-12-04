@@ -10,9 +10,9 @@
   <link rel="stylesheet" href="css/sync.css" />
   <link rel="stylesheet" href="css/importer.css" />
   <link rel="stylesheet" href="css/extras.css" />
-  <link rel="stylesheet" href="pinboard.css" />
   <link rel="stylesheet" href="css/canvas-elements.css" />
   <link rel="stylesheet" href="css/editor.css" />
+  <link rel="stylesheet" href="css/design.css" />
 </head>
 <body>
   <main id="dashboard" aria-label="Dashboard" tabindex="-1" hidden></main>
@@ -44,7 +44,8 @@
     <button id="zoom-in" aria-label="Zoom in">+</button><button id="btn-fit">Fit</button>
   </nav>
 
-  <aside id="panel" aria-labelledby="editor-heading" hidden>
+  <div id="panel-scrim" hidden></div>
+  <aside id="panel" role="dialog" aria-modal="true" aria-labelledby="editor-heading" hidden>
     <header class="editor-header">
       <h2 id="editor-heading">Note</h2>
       <span id="editor-status" class="editor-status task-only"></span>

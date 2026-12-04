@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Canvas Planner: design mockup</title>
+<style>
+:root {
+  --font: "Inter", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --accent: #7c6cf6;
+  --accent-2: #a58bff;
+  --accent-ink: #fff;
+  --ok: #3ecf8e;
+  --warn: #f5a524;
+  --danger: #f2555a;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
+}
+/* Dark (default) */
+:root, [data-theme="dark"] {
+  --bg: #0b0b0e;
+  --dot: #ffffff12;
+  --ink: #ececf1;
+  --ink-2: #a1a1ad;
+  --ink-3: #6b6b78;
+  --glass: rgb(28 28 34 / .72);
+  --glass-strong: rgb(22 22 27 / .86);
+  --glass-hover: rgb(38 38 46 / .8);
+  --stroke: rgb(255 255 255 / .08);
+  --stroke-2: rgb(255 255 255 / .14);
+  --field: rgb(255 255 255 / .04);
+  --shadow-sm: 0 1px 0 rgb(255 255 255 / .04) inset, 0 1px 2px rgb(0 0 0 / .5), 0 8px 24px rgb(0 0 0 / .35);
+  --shadow-lg: 0 1px 0 rgb(255 255 255 / .06) inset, 0 24px 80px rgb(0 0 0 / .6), 0 4px 16px rgb(0 0 0 / .4);
+  --scrim: rgb(5 5 8 / .55);
+}
+[data-theme="light"] {
+  --bg: #f4f4f7;
+  --dot: #0000001a;
+  --ink: #17171c;
+  --ink-2: #5d5d6b;
+  --ink-3: #9a9aa6;
+  --glass: rgb(255 255 255 / .74);
+  --glass-strong: rgb(255 255 255 / .9);
+  --glass-hover: rgb(255 255 255 / .92);
+  --stroke: rgb(20 20 40 / .08);
+  --stroke-2: rgb(20 20 40 / .14);
+  --field: rgb(20 20 40 / .035);
+  --shadow-sm: 0 1px 2px rgb(20 20 40 / .06), 0 8px 24px rgb(20 20 40 / .08);
+  --shadow-lg: 0 24px 80px rgb(20 20 40 / .18), 0 4px 16px rgb(20 20 40 / .08);
+  --scrim: rgb(240 240 246 / .55);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 14px/1.45 var(--font);
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  transition: background .3s var(--ease), color .3s var(--ease);
+}
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+.glass {
+  background: var(--glass);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  border: 1px solid var(--stroke);
+  box-shadow: var(--shadow-sm);
+}
+
+/* ---------- Canvas ---------- */
+#canvas {
+  position: fixed; inset: 0;
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--dot) 1.1px, transparent 1.3px);
+  background-size: 24px 24px;
+}
+#canvas::after { /* a faint accent glow so the glass has something to catch */
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(900px 600px at 70% 20%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%);
+}
+
+/* ---------- Toolbar ---------- */
+.topbar {
+  position: fixed; z-index: 5; top: 12px; left: 12px; right: 12px;
+  height: 52px; padding: 0 8px 0 14px;
+  display: flex; align-items: center; gap: 6px;
+  border-radius: 16px;
+}
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 650; letter-spacing: -.01em; margin-right: 6px; }
+.logo {
+  width: 24px; height: 24px; border-radius: 7px;
+  background: linear-gradient(135deg, var(--accent-2), var(--accent));
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 50%, transparent);
+  display: grid; place-items: center;
+}
+.logo::after { content: ""; width: 9px; height: 9px; border-radius: 3px; background: #fff; opacity: .92; }
+.crumbs { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
+.crumbs b { color: var(--ink); font-weight: 600; }
+.crumbs .sep { color: var(--ink-3); }
+.spacer { flex: 1; }
+.tb-btn {
+  height: 34px; padding: 0 12px; border-radius: 10px;
+  display: inline-flex; align-items: center; gap: 7px;
+  color: var(--ink-2); font-weight: 500;
+  transition: background .15s, color .15s;
+}
+.tb-btn:hover { background: var(--field); color: var(--ink); }
+.tb-btn svg { width: 16px; height: 16px; }
+.kbd { font-size: 11px; color: var(--ink-3); border: 1px solid var(--stroke-2); border-radius: 5px; padding: 0 5px; line-height: 17px; }
+.primary {
+  height: 34px; padding: 0 14px; border-radius: 10px;
+  display: inline-flex; align-items: center; gap: 7px;
+  color: var(--accent-ink); font-weight: 600;
+  background: linear-gradient(180deg, var(--accent-2), var(--accent));
+  box-shadow: 0 1px 0 rgb(255 255 255 / .25) inset, 0 6px 18px color-mix(in srgb, var(--accent) 40%, transparent);
+  transition: transform .15s var(--ease), box-shadow .15s;
+}
+.primary:hover { transform: translateY(-1px); box-shadow: 0 1px 0 rgb(255 255 255 / .25) inset, 0 10px 24px color-mix(in srgb, var(--accent) 50%, transparent); }
+.sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
+.seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--field); border: 1px solid var(--stroke); }
+.seg button { height: 26px; padding: 0 10px; border-radius: 7px; color: var(--ink-2); font-size: 12.5px; font-weight: 500; }
+.seg button[aria-pressed="true"] { background: var(--glass-strong); color: var(--ink); box-shadow: var(--shadow-sm); }
+
+/* Zoom pill */
+.zoom { position: fixed; z-index: 5; left: 12px; bottom: 12px; height: 40px; padding: 0 4px; border-radius: 12px; display: flex; align-items: center; gap: 2px; }
+.zoom button { width: 32px; height: 32px; border-radius: 8px; color: var(--ink-2); font-size: 16px; }
+.zoom button:hover { background: var(--field); color: var(--ink); }
+.zoom span { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: 12.5px; }
+.zoom .fit { width: auto; padding: 0 10px; font-size: 12.5px; font-weight: 500; }
+
+/* ---------- Cards ---------- */
+#world { position: absolute; inset: 0; }
+.card {
+  --c: var(--accent);
+  position: absolute; width: 250px;
+  padding: 14px 16px 14px 16px;
+  border-radius: 16px;
+  cursor: grab;
+  transition: transform .25s var(--ease), box-shadow .25s var(--ease), background .2s;
+  animation: rise .5s var(--ease) both;
+}
+.card::before { /* colour edge */
+  content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0;
+  background: var(--c); box-shadow: 0 0 14px var(--c);
+}
+.card:hover { transform: translateY(-2px); background: var(--glass-hover); box-shadow: var(--shadow-lg); }
+.card.selected { box-shadow: 0 0 0 2px var(--accent), var(--shadow-lg); }
+.card.big { width: 300px; }
+.card.big .title { font-size: 19px; }
+.card.huge { width: 340px; }
+.card.huge .title { font-size: 22px; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+.card-head { display: flex; gap: 11px; align-items: flex-start; }
+.tick {
+  flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%;
+  border: 1.6px solid var(--ink-3);
+  display: grid; place-items: center;
+  transition: border-color .15s, background .2s, transform .2s var(--spring);
+}
+.tick:hover { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.tick svg { width: 11px; height: 11px; opacity: 0; transform: scale(.4); transition: .2s var(--spring); }
+.done .tick, .sub.done .tick { background: var(--ok); border-color: var(--ok); }
+.done .tick svg, .sub.done .tick svg { opacity: 1; transform: none; }
+.tick:active { transform: scale(.85); }
+.title { font-size: 16px; font-weight: 600; letter-spacing: -.015em; line-height: 1.3; }
+.notes { margin-top: 5px; color: var(--ink-2); font-size: 13px; line-height: 1.45; }
+.card.done .title { color: var(--ink-3); text-decoration: line-through; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.chip {
+  height: 22px; padding: 0 8px; border-radius: 7px;
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11.5px; font-weight: 550; color: var(--ink-2);
+  background: var(--field); border: 1px solid var(--stroke);
+}
+.chip.due-soon { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); border-color: color-mix(in srgb, var(--warn) 25%, transparent); }
+.chip.overdue { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); border-color: color-mix(in srgb, var(--danger) 28%, transparent); }
+.chip.tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.chip svg { width: 12px; height: 12px; }
+
+/* Subtasks on the card */
+.subs { margin-top: 12px; }
+.subs-toggle {
+  width: 100%; display: flex; align-items: center; gap: 10px;
+  padding: 7px 9px; border-radius: 10px;
+  background: var(--field); border: 1px solid var(--stroke);
+  font-size: 12px; font-weight: 600; color: var(--ink-2);
+  transition: background .15s;
+}
+.subs-toggle:hover { background: color-mix(in srgb, var(--accent) 10%, var(--field)); color: var(--ink); }
+.ring { --p: 0; width: 18px; height: 18px; border-radius: 50%; flex: none;
+  background: conic-gradient(var(--ok) calc(var(--p) * 1%), var(--stroke-2) 0);
+  -webkit-mask: radial-gradient(circle 6px, transparent 98%, #000); mask: radial-gradient(circle 6px, transparent 98%, #000);
+  transition: --p .4s;
+}
+.subs-toggle .label { flex: 1; text-align: left; }
+.chev { width: 14px; height: 14px; transition: transform .25s var(--ease); }
+.open .chev { transform: rotate(180deg); }
+.subs-list { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s var(--ease); }
+.open .subs-list { grid-template-rows: 1fr; }
+.subs-list > ul { overflow: hidden; list-style: none; margin: 0; padding: 0; }
+.sub { display: flex; gap: 9px; align-items: flex-start; padding: 6px 4px 2px 3px; font-size: 13px; }
+.sub:first-child { padding-top: 10px; }
+.sub .tick { width: 16px; height: 16px; margin-top: 1px; }
+.sub .tick svg { width: 9px; height: 9px; }
+.sub.done span { color: var(--ink-3); text-decoration: line-through; }
+
+/* Links between cards */
+svg.links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+svg.links path { fill: none; stroke: var(--stroke-2); stroke-width: 1.6; }
+.link-label { position: absolute; transform: translate(-50%, -50%); font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 7px; color: var(--ink-2); }
+
+/* ---------- Focus editor ---------- */
+.scrim {
+  position: fixed; inset: 0; z-index: 20;
+  background: var(--scrim);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  opacity: 0; pointer-events: none; transition: opacity .3s var(--ease);
+}
+.scrim.show { opacity: 1; pointer-events: auto; }
+.editor {
+  position: fixed; z-index: 21; left: 50%; top: 50%;
+  width: min(940px, calc(100vw - 48px)); height: min(640px, calc(100vh - 48px));
+  border-radius: 22px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(30px) saturate(1.5); -webkit-backdrop-filter: blur(30px) saturate(1.5);
+  border: 1px solid var(--stroke-2);
+  box-shadow: var(--shadow-lg);
+  display: grid; grid-template-rows: auto 1fr auto;
+  transform: translate(-50%, -48%) scale(.96); opacity: 0; pointer-events: none;
+  transition: transform .35s var(--ease), opacity .25s var(--ease);
+  overflow: hidden;
+}
+.editor.show { transform: translate(-50%, -50%); opacity: 1; pointer-events: auto; }
+.ed-top { display: flex; align-items: center; gap: 10px; padding: 16px 18px 0 26px; }
+.pill { height: 24px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+.pill.status { color: var(--warn); background: color-mix(in srgb, var(--warn) 13%, transparent); }
+.pill.mode { color: var(--accent-2); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.icon-btn { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--ink-2); }
+.icon-btn:hover { background: var(--field); color: var(--ink); }
+.icon-btn svg { width: 17px; height: 17px; }
+.ed-body { display: grid; grid-template-columns: minmax(0, 1fr) 290px; min-height: 0; }
+.ed-main { padding: 10px 30px 24px 26px; overflow: auto; }
+.ed-title { font-size: 28px; font-weight: 700; letter-spacing: -.025em; line-height: 1.2; outline: none; padding: 4px 0 6px; }
+.ed-sub { color: var(--ink-3); font-size: 12.5px; margin-bottom: 22px; }
+.sec-h { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 10px; }
+.sec-h h3 { margin: 0; font-size: 13px; font-weight: 650; letter-spacing: .01em; color: var(--ink-2); text-transform: uppercase; }
+.sec-h .meta { font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.bar { height: 5px; border-radius: 5px; background: var(--field); overflow: hidden; margin-bottom: 8px; }
+.bar > i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width .45s var(--ease); }
+.rows { list-style: none; margin: 0; padding: 0; }
+.row {
+  display: grid; grid-template-columns: 18px 22px 1fr 28px; gap: 8px; align-items: start;
+  padding: 7px 6px; border-radius: 11px;
+  transition: background .15s, transform .2s var(--ease), box-shadow .2s;
+}
+.row:hover { background: var(--field); }
+.row .grip { opacity: 0; color: var(--ink-3); cursor: grab; display: grid; place-items: center; height: 22px; transition: opacity .15s; }
+.row:hover .grip, .row:hover .del { opacity: 1; }
+.row .grip svg { width: 14px; height: 14px; }
+.row .tick { width: 20px; height: 20px; }
+.row .text { font-size: 14.5px; line-height: 1.45; padding-top: 1px; outline: none; }
+.row.done .text { color: var(--ink-3); text-decoration: line-through; }
+.row .del { opacity: 0; width: 26px; height: 26px; border-radius: 8px; color: var(--ink-3); display: grid; place-items: center; }
+.row .del:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.row.lifted { background: var(--glass-strong); box-shadow: var(--shadow-lg); transform: scale(1.02) rotate(-.4deg); }
+.add-row { display: grid; grid-template-columns: 18px 22px 1fr; gap: 8px; align-items: center; padding: 6px; color: var(--ink-3); }
+.add-row .plus { grid-column: 2; width: 20px; height: 20px; border-radius: 50%; border: 1.6px dashed var(--ink-3); display: grid; place-items: center; font-size: 13px; line-height: 1; }
+.add-row input { background: none; border: 0; outline: none; color: var(--ink); font: inherit; font-size: 14.5px; }
+.add-row input::placeholder { color: var(--ink-3); }
+.notes-box {
+  min-height: 110px; padding: 12px 14px; border-radius: 12px;
+  background: var(--field); border: 1px solid var(--stroke);
+  color: var(--ink-2); line-height: 1.6; outline: none;
+}
+.notes-box:focus { border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent); }
+.ed-side { border-left: 1px solid var(--stroke); padding: 14px 20px 20px; overflow: auto; display: flex; flex-direction: column; gap: 18px; }
+.field-label { font-size: 11.5px; font-weight: 650; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+.prop {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  height: 38px; padding: 0 12px; border-radius: 11px;
+  background: var(--field); border: 1px solid var(--stroke);
+  color: var(--ink); font-size: 13.5px; text-align: left;
+}
+.prop:hover { border-color: var(--stroke-2); }
+.prop svg { width: 15px; height: 15px; color: var(--ink-2); }
+.prop .r { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+.quick { display: flex; gap: 6px; margin-top: 8px; }
+.quick button { flex: 1; height: 28px; border-radius: 8px; font-size: 12px; font-weight: 550; color: var(--ink-2); background: var(--field); border: 1px solid var(--stroke); }
+.quick button:hover { color: var(--ink); border-color: var(--stroke-2); }
+.toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.toggle-row small { display: block; color: var(--ink-3); font-size: 12px; }
+.switch { width: 38px; height: 22px; border-radius: 22px; background: var(--stroke-2); position: relative; transition: background .2s; flex: none; }
+.switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0004; transition: transform .25s var(--spring); }
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch[aria-checked="true"]::after { transform: translateX(16px); }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.sw { width: 24px; height: 24px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .15); transition: transform .15s var(--spring); }
+.sw:hover { transform: scale(1.12); }
+.sw[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--glass-strong), 0 0 0 4px var(--c); }
+.styles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.styles button { height: 52px; border-radius: 10px; background: var(--field); border: 1px solid var(--stroke); display: grid; place-items: center; font-size: 11px; color: var(--ink-2); gap: 2px; }
+.styles button[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); background: color-mix(in srgb, var(--accent) 10%, var(--field)); }
+.styles i { display: block; width: 22px; height: 15px; border-radius: 4px; border: 1.5px solid currentColor; }
+.styles .st-sticky i { border-radius: 2px; background: currentColor; opacity: .5; }
+.styles .st-circle i { width: 16px; height: 16px; border-radius: 50%; }
+.styles .st-doc i { width: 14px; height: 18px; border-radius: 2px; }
+.ed-foot { display: flex; align-items: center; gap: 10px; padding: 12px 18px 14px 26px; border-top: 1px solid var(--stroke); color: var(--ink-3); font-size: 12px; }
+.ghost { height: 34px; padding: 0 12px; border-radius: 10px; color: var(--ink-2); font-weight: 550; border: 1px solid var(--stroke); }
+.ghost:hover { color: var(--ink); border-color: var(--stroke-2); }
+.danger { color: var(--danger); }
+.danger:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+
+/* ---------- Dashboard ---------- */
+#dashboard { position: fixed; inset: 0; overflow: auto; padding: 96px 48px 48px; display: none; }
+body.dash #dashboard { display: block; }
+body.dash #world, body.dash .zoom { display: none; }
+.dash-head { max-width: 1100px; margin: 0 auto 28px; display: flex; align-items: flex-end; gap: 16px; }
+.dash-head .date { color: var(--accent-2); font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .08em; }
+.dash-head h1 { margin: 6px 0 0; font-size: 40px; font-weight: 750; letter-spacing: -.035em; }
+.stats { max-width: 1100px; margin: 0 auto 30px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.stat { padding: 16px 18px; border-radius: 16px; }
+.stat b { display: block; font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+.stat span { color: var(--ink-2); font-size: 12.5px; }
+.stat.warn b { color: var(--danger); }
+.tiles { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.tile { border-radius: 18px; overflow: hidden; cursor: pointer; transition: transform .25s var(--ease), box-shadow .25s; }
+.tile:hover { transform: translateY(-3px); box-shadow: var(--shadow-lg); }
+.cover { height: 130px; position: relative; background: radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0/12px 12px, color-mix(in srgb, var(--accent) 8%, var(--bg)); }
+.cover i { position: absolute; height: 18px; border-radius: 5px; background: var(--glass-strong); border: 1px solid var(--stroke); box-shadow: var(--shadow-sm); }
+.cover i::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 2px; background: var(--c, var(--accent)); }
+.tile-b { padding: 14px 16px 16px; }
+.tile-b h3 { margin: 0 0 4px; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+.tile-b p { margin: 0; color: var(--ink-2); font-size: 12.5px; }
+.tile-b .mini { height: 4px; border-radius: 4px; background: var(--field); margin-top: 12px; overflow: hidden; }
+.tile-b .mini i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--ok)); }
+.tile.new { display: grid; place-items: center; min-height: 230px; border: 1.5px dashed var(--stroke-2); background: transparent; box-shadow: none; color: var(--ink-2); font-weight: 550; }
+
+/* ---------- Settings ---------- */
+.settings { width: min(760px, calc(100vw - 48px)); height: min(560px, calc(100vh - 48px)); grid-template-rows: auto 1fr; }
+.set-body { display: grid; grid-template-columns: 200px 1fr; min-height: 0; }
+.set-nav { padding: 14px 12px; border-right: 1px solid var(--stroke); display: flex; flex-direction: column; gap: 2px; }
+.set-nav button { text-align: left; height: 34px; padding: 0 12px; border-radius: 9px; color: var(--ink-2); font-weight: 500; }
+.set-nav button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--ink); }
+.set-main { padding: 8px 28px 24px; overflow: auto; }
+.set-group { margin-top: 18px; border-radius: 14px; border: 1px solid var(--stroke); background: var(--field); }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 14px 16px; }
+.set-row + .set-row { border-top: 1px solid var(--stroke); }
+.set-row div { flex: 1; }
+.set-row strong { display: block; font-weight: 600; }
+.set-row small { color: var(--ink-3); font-size: 12.5px; }
+
+/* Mockup chrome */
+.mock-note { position: fixed; z-index: 30; right: 12px; bottom: 12px; padding: 10px 14px; border-radius: 12px; font-size: 12px; color: var(--ink-2); max-width: 300px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-check" viewBox="0 0 12 12"><path d="M2.5 6.2 5 8.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 16 16"><g fill="currentColor"><circle cx="6" cy="4" r="1.2"/><circle cx="10" cy="4" r="1.2"/><circle cx="6" cy="8" r="1.2"/><circle cx="10" cy="8" r="1.2"/><circle cx="6" cy="12" r="1.2"/><circle cx="10" cy="12" r="1.2"/></g></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="m4.5 4.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="3.5" width="11" height="10" rx="2.5"/><path d="M2.5 7h11M5.5 2v3m5-3v3" stroke-linecap="round"/></g></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></g></symbol>
+  <symbol id="i-gear" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4.5h11M2.5 11.5h11"/><circle cx="6" cy="4.5" r="1.8" fill="var(--glass)"/><circle cx="10.5" cy="11.5" r="1.8" fill="var(--glass)"/></g></symbol>
+  <symbol id="i-link" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M7 9a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.7.7"/><path d="M9 7a3 3 0 0 0-4.2 0l-2 2A3 3 0 0 0 7 13.2l.7-.7"/></g></symbol>
+  <symbol id="i-clip" viewBox="0 0 16 16"><path d="m13 7.5-5.2 5.2a3.2 3.2 0 0 1-4.5-4.5l5.5-5.5a2.1 2.1 0 0 1 3 3l-5.4 5.4a1 1 0 0 1-1.5-1.5L10 4.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5m0 10v1.5M1.5 8H3m10 0h1.5M3.4 3.4l1 1m7.2 7.2 1 1m0-9.2-1 1m-7.2 7.2-1 1"/></g></symbol>
+  <symbol id="i-moon" viewBox="0 0 16 16"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+</svg>
+
+<div id="canvas"></div>
+
+<header class="topbar glass">
+  <div class="brand"><span class="logo"></span>Canvas Planner</div>
+  <nav class="crumbs"><span class="sep">/</span><button class="tb-btn" style="padding:0 6px" data-go="dash">Dashboard</button><span class="sep">/</span><b>Work</b></nav>
+  <div class="spacer"></div>
+  <div class="seg" role="group" aria-label="Mockup view">
+    <button data-view="canvas" aria-pressed="true">Canvas</button>
+    <button data-view="dash" aria-pressed="false">Dashboard</button>
+    <button data-view="settings" aria-pressed="false">Settings</button>
+  </div>
+  <button class="tb-btn"><svg><use href="#i-search"/></svg>Search <span class="kbd">/</span></button>
+  <button class="tb-btn"><span class="sync-dot"></span>Synced</button>
+  <button class="tb-btn" id="theme" title="Switch light/dark"><svg><use href="#i-moon"/></svg></button>
+  <button class="tb-btn" data-view="settings" title="Settings"><svg><use href="#i-gear"/></svg>Settings</button>
+  <button class="primary"><svg width="14" height="14"><use href="#i-plus"/></svg>New note</button>
+</header>
+
+<main id="world">
+  <svg class="links"><path id="link1" d=""/></svg>
+  <div class="link-label glass" id="link1-label">blocks</div>
+
+  <article class="card glass huge selected" style="left:120px; top:150px; --c:#7c6cf6" data-open>
+    <div class="card-head">
+      <button class="tick" aria-label="Complete"><svg><use href="#i-check"/></svg></button>
+      <div><div class="title">Prepare quarterly report for the leadership team</div></div>
+    </div>
+    <div class="chips"><span class="chip due-soon"><svg><use href="#i-cal"/></svg>Due tomorrow</span><span class="chip tag">Work</span></div>
+    <div class="subs open" data-subs>
+      <button class="subs-toggle"><span class="ring" style="--p:40"></span><span class="label">2 of 5 subtasks</span><svg class="chev"><use href="#i-chev"/></svg></button>
+      <div class="subs-list"><ul>
+        <li class="sub done"><button class="tick"><svg><use href="#i-check"/></svg></button><span>Collect numbers from finance</span></li>
+        <li class="sub done"><button class="tick"><svg><use href="#i-check"/></svg></button><span>Review with Sam</span></li>
+        <li class="sub"><button class="tick"><svg><use href="#i-check"/></svg></button><span>Draft the summary slides</span></li>
+        <li class="sub"><button class="tick"><svg><use href="#i-check"/></svg></button><span>Book a meeting room and send the invite</span></li>
+        <li class="sub"><button class="tick"><svg><use href="#i-check"/></svg></button><span>Send to leadership</span></li>
+      </ul></div>
+    </div>
+  </article>
+
+  <article class="card glass" style="left:560px; top:150px; --c:#f2555a" data-open>
+    <div class="card-head">
+      <button class="tick"><svg><use href="#i-check"/></svg></button>
+      <div><div class="title">Renew car insurance</div><div class="notes">Compare at least two quotes first.</div></div>
+    </div>
+    <div class="chips"><span class="chip overdue"><svg><use href="#i-cal"/></svg>2 days overdue</span></div>
+  </article>
+
+  <article class="card glass big" style="left:560px; top:350px; --c:#3ecf8e" data-open>
+    <div class="card-head">
+      <button class="tick"><svg><use href="#i-check"/></svg></button>
+      <div><div class="title">Plan the team offsite</div></div>
+    </div>
+    <div class="subs" data-subs>
+      <button class="subs-toggle"><span class="ring" style="--p:25"></span><span class="label">1 of 4 subtasks</span><svg class="chev"><use href="#i-chev"/></svg></button>
+      <div class="subs-list"><ul>
+        <li class="sub done"><button class="tick"><svg><use href="#i-check"/></svg></button><span>Pick dates</span></li>
+        <li class="sub"><button class="tick"><svg><use href="#i-check"/></svg></button><span>Shortlist venues</span></li>
+        <li class="sub"><button class="tick"><svg><use href="#i-check"/></svg></button><span>Ask about budget</span></li>
+        <li class="sub"><button class="tick"><svg><use href="#i-check"/></svg></button><span>Send the agenda</span></li>
+      </ul></div>
+    </div>
+    <div class="chips"><span class="chip"><svg><use href="#i-cal"/></svg>Fri 12 Dec</span><span class="chip tag">Team</span></div>
+  </article>
+
+  <article class="card glass done" style="left:900px; top:200px; --c:#6b6b78" data-open>
+    <div class="card-head">
+      <button class="tick"><svg><use href="#i-check"/></svg></button>
+      <div><div class="title">Buy milk</div></div>
+    </div>
+  </article>
+
+  <article class="card glass" style="left:900px; top:330px; --c:#38bdf8" data-open>
+    <div class="card-head">
+      <div><div class="title">Ideas for the newsletter</div><div class="notes">Behind-the-scenes post, customer story, a short how-to on the new export.</div></div>
+    </div>
+  </article>
+</main>
+
+<div class="zoom glass"><button>−</button><span>100%</span><button>+</button><button class="fit">Fit</button></div>
+
+<!-- Dashboard -->
+<section id="dashboard">
+  <div class="dash-head"><div><div class="date">Friday 4 December</div><h1>Good morning</h1></div><div class="spacer"></div><button class="primary"><svg width="14" height="14"><use href="#i-plus"/></svg>New canvas</button></div>
+  <div class="stats">
+    <div class="stat glass"><b>24</b><span>Open tasks</span></div>
+    <div class="stat glass"><b>3</b><span>Due this week</span></div>
+    <div class="stat glass warn"><b>1</b><span>Overdue</span></div>
+    <div class="stat glass"><b>41</b><span>Completed</span></div>
+  </div>
+  <div class="tiles">
+    <div class="tile glass" data-go="canvas"><div class="cover"><i style="left:20px;top:24px;width:90px"></i><i style="left:130px;top:30px;width:60px;--c:#f2555a"></i><i style="left:40px;top:70px;width:70px;--c:#3ecf8e"></i><i style="left:150px;top:80px;width:80px;--c:#38bdf8"></i></div>
+      <div class="tile-b"><h3>Work</h3><p>12 open · 1 overdue</p><div class="mini"><i style="width:62%"></i></div></div></div>
+    <div class="tile glass"><div class="cover" style="background-color:color-mix(in srgb,#3ecf8e 9%,var(--bg))"><i style="left:30px;top:40px;width:110px;--c:#3ecf8e"></i><i style="left:120px;top:80px;width:70px;--c:#f5a524"></i></div>
+      <div class="tile-b"><h3>Home</h3><p>8 open · 2 due this week</p><div class="mini"><i style="width:35%"></i></div></div></div>
+    <div class="tile glass"><div class="cover" style="background-color:color-mix(in srgb,#38bdf8 9%,var(--bg))"><i style="left:60px;top:50px;width:120px;--c:#38bdf8"></i></div>
+      <div class="tile-b"><h3>Side project</h3><p>4 open</p><div class="mini"><i style="width:80%"></i></div></div></div>
+    <button class="tile new">+ New canvas</button>
+  </div>
+</section>
+
+<!-- Focus editor -->
+<div class="scrim" id="scrim"></div>
+<section class="editor" id="editor" role="dialog" aria-label="Edit task">
+  <div class="ed-top">
+    <span class="pill status"><svg width="12" height="12"><use href="#i-cal"/></svg>Due tomorrow</span>
+    <span class="pill mode">Task</span>
+    <div class="spacer"></div>
+    <button class="icon-btn" title="Close (Esc)" data-close><svg><use href="#i-x"/></svg></button>
+  </div>
+  <div class="ed-body">
+    <div class="ed-main">
+      <div class="ed-title" contenteditable="true" spellcheck="false">Prepare quarterly report for the leadership team</div>
+      <div class="ed-sub">Created 6 days ago · growing 1.8×</div>
+
+      <div class="sec-h"><h3>Subtasks</h3><span class="meta" id="sub-meta">2 of 5 done</span></div>
+      <div class="bar"><i id="sub-bar" style="width:40%"></i></div>
+      <ul class="rows" id="rows">
+        <li class="row done"><span class="grip"><svg><use href="#i-grip"/></svg></span><button class="tick"><svg><use href="#i-check"/></svg></button><div class="text" contenteditable="true">Collect numbers from finance</div><button class="del"><svg width="14" height="14"><use href="#i-x"/></svg></button></li>
+        <li class="row done"><span class="grip"><svg><use href="#i-grip"/></svg></span><button class="tick"><svg><use href="#i-check"/></svg></button><div class="text" contenteditable="true">Review with Sam</div><button class="del"><svg width="14" height="14"><use href="#i-x"/></svg></button></li>
+        <li class="row lifted"><span class="grip" style="opacity:1"><svg><use href="#i-grip"/></svg></span><button class="tick"><svg><use href="#i-check"/></svg></button><div class="text" contenteditable="true">Draft the summary slides</div><button class="del"><svg width="14" height="14"><use href="#i-x"/></svg></button></li>
+        <li class="row"><span class="grip"><svg><use href="#i-grip"/></svg></span><button class="tick"><svg><use href="#i-check"/></svg></button><div class="text" contenteditable="true">Book a meeting room for the review session and send the calendar invite to everyone involved</div><button class="del"><svg width="14" height="14"><use href="#i-x"/></svg></button></li>
+        <li class="row"><span class="grip"><svg><use href="#i-grip"/></svg></span><button class="tick"><svg><use href="#i-check"/></svg></button><div class="text" contenteditable="true">Send to leadership</div><button class="del"><svg width="14" height="14"><use href="#i-x"/></svg></button></li>
+      </ul>
+      <div class="add-row"><span class="plus">+</span><input placeholder="Add a subtask…" /></div>
+
+      <div class="sec-h"><h3>Notes</h3></div>
+      <div class="notes-box" contenteditable="true">Use the template from last quarter. Sam wants the revenue chart first, then the hiring update.</div>
+    </div>
+    <aside class="ed-side">
+      <div class="toggle-row"><div><strong>Task mode</strong><small>Due date, subtasks and growth</small></div><button class="switch" role="switch" aria-checked="true"></button></div>
+      <div>
+        <div class="field-label">Due date</div>
+        <button class="prop"><svg><use href="#i-cal"/></svg>Sat 5 December<span class="r">Tomorrow</span></button>
+        <div class="quick"><button>Today</button><button>Tomorrow</button><button>Next week</button></div>
+      </div>
+      <div>
+        <div class="field-label">Links and files</div>
+        <button class="prop"><svg><use href="#i-link"/></svg>Q3 report (Google Docs)</button>
+        <button class="prop" style="margin-top:6px;color:var(--ink-2)"><svg><use href="#i-clip"/></svg>Attach a file or link…</button>
+      </div>
+      <div>
+        <div class="field-label">Colour</div>
+        <div class="swatches" id="swatches"></div>
+      </div>
+      <div>
+        <div class="field-label">Style</div>
+        <div class="styles"><button aria-pressed="true"><i></i>Card</button><button class="st-sticky"><i></i>Sticky</button><button class="st-circle"><i></i>Circle</button><button class="st-doc"><i></i>Doc</button></div>
+      </div>
+    </aside>
+  </div>
+  <footer class="ed-foot">
+    <span>Esc to close · ⌘↵ to mark complete</span>
+    <div class="spacer"></div>
+    <button class="ghost danger">Delete</button>
+    <button class="primary"><svg width="13" height="13"><use href="#i-check"/></svg>Mark complete</button>
+  </footer>
+</section>
+
+<!-- Settings -->
+<section class="editor settings" id="settings" role="dialog" aria-label="Settings">
+  <div class="ed-top" style="padding-bottom:12px; border-bottom:1px solid var(--stroke)"><strong style="font-size:17px">Settings</strong><div class="spacer"></div><button class="icon-btn" data-close><svg><use href="#i-x"/></svg></button></div>
+  <div class="set-body">
+    <nav class="set-nav"><button aria-pressed="true">General</button><button>Canvas</button><button>Sync</button><button>Import</button><button>Updates</button><button>About</button></nav>
+    <div class="set-main">
+      <div class="set-group">
+        <div class="set-row"><div><strong>Appearance</strong><small>Follow your computer, or pick one</small></div><div class="seg" style="flex:none"><button aria-pressed="true">Auto</button><button aria-pressed="false">Light</button><button aria-pressed="false">Dark</button></div></div>
+        <div class="set-row"><div><strong>New notes start as tasks</strong><small>Turn on task mode automatically</small></div><button class="switch" role="switch" aria-checked="false"></button></div>
+        <div class="set-row"><div><strong>Default note style</strong><small>Used for new notes</small></div><button class="prop" style="width:150px">Card<span class="r">⌄</span></button></div>
+      </div>
+      <div class="set-group">
+        <div class="set-row"><div><strong>Card growth</strong><small>How quickly untouched tasks get bigger</small></div><div class="seg" style="flex:none"><button aria-pressed="false">Gentle</button><button aria-pressed="true">Normal</button><button aria-pressed="false">Pushy</button></div></div>
+      </div>
+      <div class="set-group">
+        <div class="set-row"><div><strong>Back up my board</strong><small>Save a copy of everything to a file</small></div><button class="ghost">Export…</button></div>
+        <div class="set-row"><div><strong>Copy diagnostics</strong><small>For troubleshooting</small></div><button class="ghost">Copy</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="mock-note glass">Mockup: click a card to open it, tick subtasks, open the subtask lists, and use the moon button for light/dark.</div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const root = document.documentElement;
+root.dataset.theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+$("#theme").onclick = () => {
+  root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+  $("#theme use").setAttribute("href", root.dataset.theme === "dark" ? "#i-moon" : "#i-sun");
+};
+
+// Colour swatches
+const colours = ["#7c6cf6", "#38bdf8", "#3ecf8e", "#f5a524", "#f2555a", "#ec4899", "#a1a1ad"];
+$("#swatches").append(...colours.map((c, i) => Object.assign(document.createElement("button"), { className: "sw", style: `--c:${c}`, ariaPressed: String(i === 0) })));
+$("#swatches").onclick = (e) => { const b = e.target.closest(".sw"); if (!b) return; $$(".sw").forEach((s) => s.ariaPressed = String(s === b)); };
+
+// Card subtask lists + ticks
+document.addEventListener("click", (e) => {
+  const toggle = e.target.closest(".subs-toggle");
+  if (toggle) { e.stopPropagation(); toggle.parentElement.classList.toggle("open"); return; }
+  const tick = e.target.closest(".tick");
+  if (tick) {
+    e.stopPropagation();
+    const item = tick.closest(".sub, .row, .card");
+    item.classList.toggle("done");
+    const subs = tick.closest(".subs");
+    if (subs) {
+      const all = $$(".sub", subs), done = all.filter((x) => x.classList.contains("done")).length;
+      $(".ring", subs).style.setProperty("--p", done * 100 / all.length);
+      $(".label", subs).textContent = `${done} of ${all.length} subtasks`;
+    }
+    if (tick.closest("#rows")) {
+      const all = $$("#rows .row"), done = all.filter((x) => x.classList.contains("done")).length;
+      $("#sub-meta").textContent = `${done} of ${all.length} done`;
+      $("#sub-bar").style.width = `${done * 100 / all.length}%`;
+    }
+    return;
+  }
+  const card = e.target.closest("[data-open]");
+  if (card) { $$(".card").forEach((c) => c.classList.toggle("selected", c === card)); openDialog("#editor"); }
+});
+function openDialog(sel) { closeDialogs(); $("#scrim").classList.add("show"); $(sel).classList.add("show"); }
+function closeDialogs() { $("#scrim").classList.remove("show"); $$(".editor").forEach((d) => d.classList.remove("show")); }
+$("#scrim").onclick = closeDialogs;
+$$("[data-close]").forEach((b) => b.onclick = closeDialogs);
+addEventListener("keydown", (e) => { if (e.key === "Escape") closeDialogs(); });
+$$("[data-view]").forEach((b) => b.onclick = () => {
+  const v = b.dataset.view;
+  $$(".seg [data-view]").forEach((x) => x.ariaPressed = String(x.dataset.view === v));
+  document.body.classList.toggle("dash", v === "dash");
+  if (v === "settings") openDialog("#settings"); else closeDialogs();
+});
+$$("[data-go]").forEach((b) => b.onclick = () => $(`.seg [data-view="${b.dataset.go}"]`).click());
+$$(".switch").forEach((s) => s.onclick = () => s.setAttribute("aria-checked", String(s.getAttribute("aria-checked") !== "true")));
+$$(".seg:not([aria-label]) button").forEach((b) => b.onclick = () => $$("button", b.parentElement).forEach((x) => x.ariaPressed = String(x === b)));
+
+// Link line between two cards
+function drawLink() {
+  const a = $(".card.huge").getBoundingClientRect(), b = $(".card.big").getBoundingClientRect();
+  const x1 = a.right, y1 = a.top + a.height * .6, x2 = b.left, y2 = b.top + b.height / 2, mx = (x1 + x2) / 2;
+  $("#link1").setAttribute("d", `M${x1} ${y1} C${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`);
+  Object.assign($("#link1-label").style, { left: `${mx}px`, top: `${(y1 + y2) / 2}px` });
+}
+addEventListener("resize", drawLink);
+setTimeout(drawLink, 600);
+new ResizeObserver(drawLink).observe($(".card.huge"));
+</script>
+</body>
+</html>
